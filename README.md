@@ -109,7 +109,7 @@ Test the presentation helper without a database:
 node --experimental-strip-types --test test/presentation.test.ts
 ```
 
-## Trusted native StumbleChat room bot (DAYZVIEW 0.17.0)
+## Trusted native StumbleChat room bot (DAYZVIEW 0.17.3)
 Deploy the engine before updating the extension. Bot access is disabled unless a room is explicitly configured.
 No SQL migration is required. Use a high-entropy secret per room and keep it outside version control:
 
@@ -122,12 +122,12 @@ npm run serve
 
 Replace `port-vale` with the exact lowercase StumbleChat room slug. For systemd or Docker, inject the same
 JSON environment variable via your secret configuration and keep it out of logs. Use HTTPS in production.
-Each bot endpoint requires the configured room's Bearer key and a unique browser instance ID:
+Each bot endpoint requires the configured room's Bearer key. POST relay requests also require a unique browser instance ID:
 
 | POST /v1/rooms/:room/bot/… | JSON body |
 | --- | --- |
-| start | instance |
-| command | instance, username, text (canonical ?prefix), messageId |
+| start | instance, operator (signed-in StumbleChat account) |
+| command | instance, username, text (canonical ?prefix), messageId, optional publicOnly |
 | events | instance, after (cursor), online (username array, max 100) |
 | stop | instance |
 
@@ -139,7 +139,8 @@ first play through the bot are reserved against ordinary first-claim tokens; exi
 continue working. A bot-first account needs verified account linking or administrator migration before
 direct extension play; the pre-existing direct first-claim authentication weakness is not solved by this relay.
 
-The existing per-player routes and game logic remain unchanged. Bot commands use the same world and account
+A hosting account cannot enter, execute a command or fetch player events until
+its lease stops/expires. Its existing character and token are preserved. Bot commands use the same world and account
 identities; public news is read once per room feed, and private events include only authorized online
 recipients. Offline/overflow news is best effort. Command idempotency remains engine-backed where supported;
 the browser uses an observed message ID when available and otherwise a generated ID plus rate limiting.
@@ -150,3 +151,56 @@ Run the offline HTTP and event visibility tests:
 node --experimental-strip-types --test test/bot-api.test.ts test/presentation.test.ts
 ```
 Run `npm test` with a running PostgreSQL instance for the full game integration suite.
+
+### Bot onboarding update (DAYZVIEW 0.17.1)
+The native relay may serve its fixed public quick guide before PM transport is calibrated. Bare
+`?hustle` now creates a character for a new signed-in bot player using a sanitized account name
+(with a deterministic collision fallback), and shows missions for an existing character.
+The bot's `?help` / `?help full` returns the complete command guide privately without creating
+or reserving an account. Bare `?bank` is now a private wallet/bank balance query for both clients.
+No database migration is needed. Existing non-host player routes still operate normally.
+
+
+### City operator dashboard (0.17.2)
+
+`GET /v1/rooms/:room/bot/dashboard` requires that room's Bearer key and returns
+only city/world status, aggregate counts, district statistics, public character
+names/recent presence, NPC names/roles/status, recent public news and current
+relay status. It does not start a lease or authenticate/enter a player. No
+private player fields, message history, account tokens or private news are
+returned. Active hosting accounts are excluded from the player list. The
+dashboard permits 20 refreshes per room per minute, separate from bot traffic.
+Unregistered cities return `registered:false` without creating a city.
+
+The `start` request requires the signed-in operator account. This is a breaking
+change for older relay clients: update both repositories together. While the
+90s lease is active, that account cannot play even through a direct API token.
+Stop hosting before changing the account or returning to player mode.
+
+### Room-safe versus private delivery (0.17.3)
+
+The bot command endpoint returns an explicit `reply.private` boolean.
+Only a successful action on the explicit public allowlist can go to the room:
+city look/map/travel, shop and job listings, job apply/quit, public street prices,
+and mission acceptance. Successful enrollment returns a public welcome with no
+starting wallet. All other results (bank, bag/inventory, health, equipment,
+stash, personal mission boards, earnings, police/crew information, full help
+and errors) default to private; unknown actions fail closed.
+
+Set `publicOnly:true` when PMs are unconfirmed or disabled. Public-safe actions
+and enrollment still work, private-only commands are rejected before any
+player/command mutation, and private errors and personalized mission boards
+are replaced by generic safe notices. The public reply has no visual or
+personal metadata. The extension adds a player label and paginates safely,
+with requests originating from PM always returning by PM.
+
+Public news and private events still use separate audiences. Arrest
+announcements no longer disclose fines or seized inventory; the suspect
+receives the details privately. Historical public arrest text is redacted when
+delivered or displayed in the dashboard. Poll events with an empty online
+recipient list to receive only public news.
+
+Native PMs require a trusted neutral host: the room key is privileged and the
+operator account can see them. PMs are enabled by default, with a setting to
+disable them. The operator cannot play while hosting. Direct extension players
+use their own tokens without routing their private game results through the bot.

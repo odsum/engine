@@ -17,7 +17,7 @@ export type Message = {
 export type Reply = { text: string; private: boolean; action: string; ok: boolean; visual?: Visual } | null;
 
 // Replies with personal data should go to the player, not the whole room.
-const PRIVATE = new Set(['profile.get', 'inventory.list', 'police.cases', 'police.investigate', 'crew.info', 'help.get', 'gear.list', 'street.deal', 'stash.list', 'stash.put', 'stash.take', 'bank.deposit', 'bank.withdraw']);
+const PRIVATE = new Set(['profile.get', 'inventory.list', 'police.cases', 'police.investigate', 'crew.info', 'help.get', 'gear.list', 'street.deal', 'stash.list', 'stash.put', 'stash.take', 'bank.balance', 'bank.deposit', 'bank.withdraw']);
 
 async function join(pool: pg.Pool, worldId: string, m: Message, name: string, cityId: string | null): Promise<string> {
   if (!/^[A-Za-z][A-Za-z0-9 _-]{1,19}$/.test(name)) return '⚠️ Names are 2-20 letters or numbers, starting with a letter';

@@ -151,7 +151,8 @@ export async function jail(w: World, suspect: Character, caseId: string | null, 
   await w.db.query(`UPDATE police_cases SET status='closed', closed_at=now() WHERE status IN ('open','active')
     AND id IN (SELECT case_id FROM police_case_suspects WHERE character_id=$1)`, [suspect.id]);
   await transfer(w, suspect.world_id, 'police.fine', wallet(suspect.id), system('fines'), fine);
-  await emit(w, suspect, 'police.arrest.completed', `🚔 ${suspect.name} was arrested: ${seconds}s in jail, fined ${fine}${seized.length ? `, lost ${seized.join(', ')}` : ''}`, 'public');
+  await emit(w, suspect, 'police.arrest.completed', `🚔 ${suspect.name} was arrested: ${seconds}s in jail`, 'public');
+  await emit(w,suspect,'police.arrest.details',`🚔 Fined ${fine}${seized.length ? `, lost ${seized.join(', ')}` : ''}`);
   return { suspect: suspect.name, seconds, fine };
 }
 

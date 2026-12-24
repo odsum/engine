@@ -1,0 +1,58 @@
+// Read-only city operator snapshot. This is not a player profile or an audit-log endpoint.
+// Personal fields are never selected: no balances, inventory, HP, XP, private events or command history.
+import type pg from 'pg';
+import { transaction } from './db.ts';
+import { publicEventText } from './relay-policy.ts';
+
+type Options = { worldId:string; cityId:string; provider:string; active:Set<string>; operators:Set<string> };
+export async function dashboardSnapshot(pool:pg.Pool, o:Options) {
+  return transaction(pool, async db => {
+    const city=(await db.query(
+      'SELECT c.name,c.status,w.status AS world_status FROM cities c JOIN worlds w ON w.id=c.world_id WHERE c.id=$1 AND c.world_id=$2',
+      [o.cityId,o.worldId])).rows[0];
+    if(!city)throw new Error('city unavailable');
+    const people=(await db.query(`SELECT c.name,a.is_npc,d.slug AS district_slug,d.name AS district,
+      CASE WHEN a.is_npc THEN c.status END AS npc_status,
+      CASE WHEN a.is_npc THEN (SELECT j.title FROM employment_records e JOIN job_definitions j ON j.id=e.job_id
+        WHERE e.character_id=c.id AND e.status='active' ORDER BY e.id LIMIT 1) END AS npc_job,
+      p.username
+      FROM characters c JOIN player_accounts a ON a.id=c.account_id LEFT JOIN districts d ON d.id=c.district_id
+      LEFT JOIN LATERAL (SELECT provider_user_id AS username FROM platform_identities
+        WHERE account_id=c.account_id AND provider=$3 ORDER BY id LIMIT 1) p ON true
+      WHERE c.world_id=$1 AND c.city_id=$2 AND c.status<>'deleted' ORDER BY c.name`,
+      [o.worldId,o.cityId,o.provider])).rows;
+    const districts=(await db.query('SELECT slug,name,security_rating,economic_rating FROM districts WHERE world_id=$1 AND city_id=$2 ORDER BY name',
+      [o.worldId,o.cityId])).rows.map(d=>({slug:d.slug,name:d.name,security:d.security_rating,economy:d.economic_rating,players:0,npcs:0}));
+    const byDistrict=new Map(districts.map(d=>[d.slug,d]));
+    const players:{name:string;active:boolean}[]=[],npcs:{name:string;district:string;role:string|null;status:string}[]=[];
+    for(const p of people){
+      const d=byDistrict.get(p.district_slug);
+      if(p.is_npc){
+        npcs.push({name:p.name,district:p.district??'Unknown',role:p.npc_job??null,status:p.npc_status});
+        if(d)d.npcs++;
+      }else if(!o.operators.has(p.username)){
+        // Platform usernames are internal to checking presence; only public character names are returned.
+        players.push({name:p.name,active:o.active.has(p.username)});
+        if(d)d.players++;
+      }
+    }
+    const counts=(await db.query(`SELECT
+      (SELECT count(*) FROM businesses WHERE world_id=$1 AND city_id=$2 AND status='open') AS businesses,
+      (SELECT count(*) FROM hustle_missions WHERE world_id=$1 AND city_id=$2 AND status='available') AS missions_available,
+      (SELECT count(*) FROM hustle_missions WHERE world_id=$1 AND city_id=$2 AND status IN ('accepted','in_progress')) AS missions_active,
+      (SELECT count(*) FROM game_events WHERE world_id=$1 AND city_id=$2 AND visibility='public' AND created_at>=now()-interval '1 hour') AS public_events
+      `,[o.worldId,o.cityId])).rows[0];
+    const publicNews=(await db.query(`SELECT event_type AS type,payload->>'text' AS text,created_at AS at
+      FROM game_events WHERE world_id=$1 AND city_id=$2 AND visibility='public' AND jsonb_typeof(payload->'text')='string'
+      ORDER BY id DESC LIMIT 12`,[o.worldId,o.cityId])).rows;
+    return {
+      city:{name:city.name,status:city.status,worldStatus:city.world_status},
+      stats:{players:players.length,activePlayers:players.filter(p=>p.active).length,npcs:npcs.length,
+        businesses:Number(counts.businesses),availableMissions:Number(counts.missions_available),activeMissions:Number(counts.missions_active),
+        publicEventsLastHour:Number(counts.public_events)},
+      districts,players:players.slice(0,250),npcs:npcs.slice(0,250),
+      publicNews:publicNews.map(e=>({type:e.type,text:publicEventText(e.type,e.text),at:e.at})),
+      updatedAt:new Date().toISOString()
+    };
+  });
+}

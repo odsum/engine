@@ -13,6 +13,8 @@ import { feed, botFeed } from './events.ts';
 import { transaction } from './db.ts';
 import { lockWorld } from './engine.ts';
 import { COMMANDS } from './commands.ts';
+import { dashboardSnapshot } from './dashboard.ts';
+import { canUsePublicTransport, relayReply } from './relay-policy.ts';
 
 const PROVIDER = 'stumblechat', WORLD = 'stumblechat';
 const ROOM = /^[a-z0-9_.-]{1,64}$/;
@@ -49,7 +51,8 @@ const field = (b: Record<string, unknown>, name: string, max: number): string =>
 
 export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
   // Separate, room-scoped credentials; never use player tokens as relay credentials.
-  const relays = new Map<string, { id: string; at: number; last: number; count: number; commandTimes: number[]; users: Map<string, number> }>();
+  const relays = new Map<string, { id: string; operator: string; at: number; last: number; count: number; commandTimes: number[]; users: Map<string, number> }>();
+  const dashboardCalls=new Map<string,number[]>();
   const words = new Set(['join', ...COMMANDS.flatMap(c => c.aliases.map(a => a.split(' ')[0]))]);
   const worldId = stableId('world', WORLD);
   const presence = new Map<string, { room: string; at: number }>(); // username -> where they are playing
@@ -57,6 +60,11 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
   const live = (user: string) => {
     const p = presence.get(user);
     return p && Date.now() - p.at < LEASE_MS ? p : undefined;
+  };
+
+  const activeOperators = () => new Set([...relays.values()].filter(r=>Date.now()-r.at<LEASE_MS).map(r=>r.operator));
+  const assertPlayer = (user:string) => {
+    if(activeOperators().has(user)) throw new HttpError(409,'account is hosting a room; stop bot mode to play');
   };
 
   async function userOf(req: IncomingMessage): Promise<string> {
@@ -105,6 +113,7 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
   });
 
   async function enter(user: string, room: string, b: Record<string, unknown>) {
+    assertPlayer(user);
     const elsewhere = live(user);
     if (elsewhere && elsewhere.room !== room) throw new HttpError(409, 'playing elsewhere', { room: elsewhere.room });
     let registered = false, city = await roomCity(room);
@@ -113,6 +122,7 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
       city = await roomCity(room);
       registered = true;
     }
+    assertPlayer(user);
     presence.set(user, { room, at: Date.now() });
     const joined = await moveHere(user, city!.city_id);
     const cursor = (await pool.query('SELECT COALESCE(max(id),0) AS n FROM game_events WHERE world_id=$1', [worldId])).rows[0].n;
@@ -121,6 +131,7 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
 
   // Commands and news are only served to the room the player is in.
   async function here(user: string, room: string) {
+    assertPlayer(user);
     const p = live(user);
     if (p && p.room !== room) throw new HttpError(409, 'playing elsewhere', { room: p.room });
     const city = p && (await roomCity(room));
@@ -134,6 +145,23 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
     const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
     if (typeof key !== 'string' || key.length < 32 || !token ||
         !timingSafeEqual(Buffer.from(sha(key)), Buffer.from(sha(token)))) throw new HttpError(401, 'invalid room bot key');
+    // The host dashboard is a separate read-only operation; it neither starts nor renews a bot lease
+    // and never enters a player, executes a command, reads private events or returns a player token.
+    if(action==='dashboard') {
+      if(req.method!=='GET')throw new HttpError(405,'method not allowed');
+      const t=Date.now(), hits=(dashboardCalls.get(room)??[]).filter(n=>t-n<60000);
+      if(hits.length>=20)throw new HttpError(429,'dashboard refresh limit');
+      hits.push(t);dashboardCalls.set(room,hits);
+      const city=await roomCity(room);
+      const lease=relays.get(room);
+      const hosting=!!lease && Date.now()-lease.at<LEASE_MS;
+      const relay={active:hosting,operator:hosting?lease!.operator:null,lastSeenAt:hosting?lease!.at:null,
+        commandsLastMinute:hosting?lease!.commandTimes.filter(t=>Date.now()-t<60000).length:0};
+      if(!city)return {registered:false,room,relay};
+      const active=new Set([...presence.keys()].filter(u=>live(u)?.room===room));
+      return {registered:true,room,relay,...await dashboardSnapshot(pool,{worldId,cityId:city.city_id,provider:PROVIDER,
+        active,operators:activeOperators()})};
+    }
     if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
     const b = await body(req), id = field(b, 'instance', 100);
     const now = Date.now();
@@ -145,14 +173,20 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
     }
     if (!lease || lease.id !== id || now - lease.at >= LEASE_MS) {
       if (action !== 'start') throw new HttpError(409, 'start bot first');
-      lease = { id, at: now, last: now, count: 0, commandTimes: [], users: new Map() };
+      const operator=field(b,'operator',32).toLowerCase();
+      if(!USER.test(operator)||operator==='guest')throw new HttpError(400,'bad operator account');
+      if(activeOperators().has(operator))throw new HttpError(409,'operator is hosting another room');
+      lease = { id, operator, at: now, last: now, count: 0, commandTimes: [], users: new Map() };
       relays.set(room, lease);
+      // Hosting is a role, not a character. Keep the character, release its game presence.
+      presence.delete(operator);
     }
     lease.at = now;
     if (now - lease.last >= 60_000) { lease.last = now; lease.count = 0; }
     if (++lease.count > 60) throw new HttpError(429, 'bot rate limit');
     let city = await roomCity(room);
     if (action === 'start') {
+      if(field(b,'operator',32).toLowerCase()!==lease.operator)throw new HttpError(409,'stop bot before changing operator');
       if (!city) { await register(room, room); city = await roomCity(room); }
       const cursor = (await pool.query('SELECT COALESCE(max(id),0) AS n FROM game_events WHERE world_id=$1', [worldId])).rows[0].n;
       return { cursor: Number(cursor), city: city!.name };
@@ -161,34 +195,52 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
     if (action === 'events') {
       if (!Number.isSafeInteger(b.after) || Number(b.after) < 0 || !Array.isArray(b.online) || b.online.length > 100)
         throw new HttpError(400, 'bad event request');
-      const online = b.online.filter((u): u is string => typeof u === 'string' && USER.test(u) && u !== 'guest');
+      const online = b.online.filter((u): u is string => typeof u === 'string' && USER.test(u) && u !== 'guest' && !activeOperators().has(u.toLowerCase()));
       return botFeed(pool, worldId, city.city_id, PROVIDER, Number(b.after), online);
     }
     const user = field(b, 'username', 32).toLowerCase();
     const text = field(b, 'text', 200), messageId = field(b, 'messageId', 100);
     if (!USER.test(user) || user === 'guest' || !words.has(/^\?([a-z]+)(?:\s|$)/i.exec(text)?.[1].toLowerCase() ?? ''))
       throw new HttpError(400, 'invalid bot command or account');
+    assertPlayer(user);
+    const publicOnly=b.publicOnly===true;
+    if(publicOnly&&!canUsePublicTransport(text))throw new HttpError(400,'private replies unavailable');
     lease.commandTimes = lease.commandTimes.filter(t => now - t < 60_000);
     for (const [u,t] of lease.users) if (now - t >= 4000) lease.users.delete(u);
     if (lease.commandTimes.length >= 12 || lease.users.has(user)) throw new HttpError(429, 'slow down');
     lease.commandTimes.push(now);
     lease.users.set(user, now);
+    // Full help is available before joining and never claims an account.
+    if (/^\?help(?:\s+full)?$/i.test(text)) {
+      const commands=COMMANDS.map(c=>'?' + c.aliases[0] + Object.entries(c.parameters).map(([name,r]) =>
+        r.optional ? ' ['+name+']' : ' <'+name+'>').join(''));
+      return {reply:{text:['📖 Commands','?join <name>',...commands,'?more'].join(' · '),private:true,action:'help.get',ok:true}};
+    }
     // Reserve bot-created usernames so an unauthenticated /players claim cannot take them.
     // Existing directly claimed players keep their token; bot relay is a trusted room operator.
     await pool.query('INSERT INTO player_tokens(provider, username, token_hash) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
       [PROVIDER, user, sha(randomBytes(32).toString('base64url'))]);
     if (live(user)?.room !== room) await enter(user, room, {});
     const seat = await here(user, room);
-    return { reply: await handleMessage(pool, worldId, {
-      provider: PROVIDER, userId: user, messageId: stableId('relay', room, user, messageId), text,
-    }, { cityId: seat.city_id }) };
+    const message = { provider: PROVIDER, userId: user, messageId: stableId('relay', room, user, messageId), text };
+    let reply = await handleMessage(pool, worldId, message, { cityId: seat.city_id });
+    // Bare ?hustle is the native room's opt-in entry command. Existing players still see their mission board.
+    if (/^\?hustle$/i.test(text) && reply?.action === 'player.join' && !reply.ok) {
+      const stem = user.replace(/[^a-z0-9_-]/g,'_').replace(/^[^a-z]+/,'').slice(0,20);
+      const name = stem.length>=2?stem:'Player_'+sha(user).slice(0,8);
+      reply = await handleMessage(pool, worldId, {...message,text:'?join '+name}, {cityId:seat.city_id});
+      if (!reply?.ok && reply?.text.includes('name is taken'))
+        reply = await handleMessage(pool, worldId, {...message,text:'?join '+name.slice(0,12)+'_'+sha(user).slice(0,7)}, {cityId:seat.city_id});
+    }
+    // Use the authoritative channel policy, not the general presentation's private flag.
+    return { reply:relayReply(reply,seat.name,publicOnly) };
   }
 
   async function route(req: IncomingMessage): Promise<object> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/v1/health') return { ok: true };
     if (req.method === 'POST' && url.pathname === '/v1/players') return claim(req);
-    const bot = /^\/v1\/rooms\/([^/]+)\/bot\/(start|command|events|stop)$/.exec(url.pathname);
+    const bot = /^\/v1\/rooms\/([^/]+)\/bot\/(start|command|events|stop|dashboard)$/.exec(url.pathname);
     if (bot) {
       const room = decodeURIComponent(bot[1]).toLowerCase();
       if (!ROOM.test(room)) throw new HttpError(400, 'bad room');
@@ -199,6 +251,7 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
     const user = await userOf(req);
     const room = decodeURIComponent(m[1]).toLowerCase(), action = m[2];
     if (!ROOM.test(room)) throw new HttpError(400, 'bad room');
+    if(action!=='leave')assertPlayer(user);
     if (req.method === 'GET' && action === 'events') {
       const city = await here(user, room);
       const after = Number(url.searchParams.get('after') ?? 0);

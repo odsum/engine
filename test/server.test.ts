@@ -68,11 +68,17 @@ test('a room registers once, a player is the same in every city and plays one ro
 test('bot-only players join the shared world, reserve their account and receive scoped news', async () => {
   const token='b'.repeat(32), instance='integration-bot';
   const bot=(action:string, payload:object={})=>call('/v1/rooms/botville/bot/'+action,token,{instance,...payload});
-  const start=await bot('start');
+  const host=await claim('operator_account');
+  await enter('botville',host);await say('botville',host,'?join Operator');
+  const start=await bot('start',{operator:'operator_account'});
   assert.equal(start.status,200);
-  const joined=await bot('command',{username:'bot_alice',text:'?join Bot Alice',messageId:uuid()});
+  assert.equal((await enter('botville',host)).status,409);
+  assert.equal((await bot('command',{username:'operator_account',text:'?me',messageId:uuid()})).status,409);
+  const joined=await bot('command',{username:'bot_alice',text:'?hustle',messageId:uuid()});
   assert.equal(joined.body.reply.ok,true);
   assert.match(joined.body.reply.text,/Welcome to botville/);
+  assert.equal(joined.body.reply.private,false);
+  assert.doesNotMatch(joined.body.reply.text,/You have|Wallet|Bank/);
   assert.equal((await call('/v1/players','',{username:'bot_alice'})).status,409);
   const bob=await bot('command',{username:'bot_bob',text:'?join Bot Bob',messageId:uuid()});
   assert.equal(bob.body.reply.ok,true);
@@ -81,9 +87,16 @@ test('bot-only players join the shared world, reserve their account and receive 
     FROM characters c JOIN platform_identities p ON p.account_id=c.account_id
     WHERE p.provider='stumblechat' AND p.provider_user_id='bot_alice'`);
   const result=await bot('events',{after:start.body.cursor,online:['bot_alice','bot_bob']});
-  assert.ok(result.body.events.some((e:any)=>e.room && /Bot Alice arrived/.test(e.text)));
+  assert.ok(result.body.events.some((e:any)=>e.room && /bot_alice arrived/.test(e.text)));
   const personal=result.body.events.find((e:any)=>e.type==='test.private');
   assert.deepEqual(personal.to,['bot_alice']);
   assert.equal(personal.room,false);
+  const dashboard=await call('/v1/rooms/botville/bot/dashboard',token);
+  assert.equal(dashboard.status,200);assert.equal(dashboard.body.relay.operator,'operator_account');
+  assert.ok(dashboard.body.players.some((p:any)=>p.name==='bot_alice'));
+  assert.ok(!dashboard.body.players.some((p:any)=>p.name==='Operator'));
+  assert.ok(!JSON.stringify(dashboard.body).includes('Private to Alice'));
   assert.equal((await bot('stop')).status,200);
+  assert.equal((await enter('botville',host)).body.joined,true);
+  assert.match(await say('botville',host,'?me'),/Operator/);
 });

@@ -31,6 +31,7 @@ const OK: Record<string, (d: any) => string> = {
   'shop.buy': (d) => `🛍️ Bought ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.cost}`,
   'shop.sell': (d) => `💵 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.paid}`,
   'item.use': (d) => `Used ${withEmoji(itemEmoji(d.item), d.item)} · ❤️ ${d.health}`,
+  'bank.balance': (d) => `💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
   'bank.deposit': (d) => `🏦 Deposited ${d.amount}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
   'bank.withdraw': (d) => `🏧 Withdrew ${d.amount}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
   'gear.list': (d) => `${rows('🗡️ Equipment', d.items, (i) => `${i.equipped ? '✅' : '▫️'} ${withEmoji(itemEmoji(i.name), i.name)} · ${i.condition}%${i.upgrade ? ` · ${i.upgrade}` : ''}`, '🗡️ You own no equipment')}\n🪪 Licence: ${d.licence ? 'yes' : 'no'}`,

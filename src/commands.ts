@@ -29,7 +29,7 @@ export const COMMANDS: Command[] = [
   def('help', 'help.get', 'List commands', 'query', async () => ({
     commands: COMMANDS.map((c) => `?${c.aliases[0]}${Object.entries(c.parameters).map(([k, r]) => r.optional ? ` [${k}]` : ` <${k}>`).join('')}`) })),
   def('profile|me', 'profile.get', 'Your character', 'query', city.profile),
-  def('inventory|inv', 'inventory.list', 'Your items', 'query', city.inventory),
+  def('inventory|inv|bag|bags', 'inventory.list', 'Your items', 'query', city.inventory),
   def('map', 'city.map', 'Districts', 'query', city.map),
   def('look', 'city.look', 'Who and what is here', 'query', city.look),
   def('travel|go', 'city.travel', 'Move district', 'mutation', city.travel, { district: str }, { cooldownKey: 'travelCooldownSeconds' }),
@@ -38,6 +38,7 @@ export const COMMANDS: Command[] = [
   def('buy', 'shop.buy', 'Buy an item', 'mutation', city.buy, { item: str, quantity: qty }),
   def('sell', 'shop.sell', 'Sell an item', 'mutation', city.sell, { item: str, quantity: qty }),
   def('use', 'item.use', 'Use an item', 'mutation', city.use, { item: str }),
+  def('bank', 'bank.balance', 'Your bank and wallet balance', 'query', city.profile),
   def('bank deposit|deposit', 'bank.deposit', 'Bank cash', 'mutation', city.deposit, { amount: num }),
   def('bank withdraw|withdraw', 'bank.withdraw', 'Take cash out', 'mutation', city.withdraw, { amount: num }),
   def('weapons|gear', 'gear.list', 'Your equipment', 'query', gear.list),

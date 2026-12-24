@@ -9,6 +9,7 @@ test('room relay requires a scoped key, holds a single lease and validates reque
   const queries: string[] = [];
   const query = async (sql: string) => {
     queries.push(sql);
+    if (sql.includes('SELECT username FROM player_tokens')) return { rows: [{username:'host1'}] };
     if (sql.includes('JOIN cities')) return { rows: [{ city_id:'city', name:'alpha' }] };
     if (sql.includes('max(id)')) return { rows: [{ n:'42' }] };
     throw new Error('unexpected query');
@@ -29,13 +30,28 @@ test('room relay requires a scoped key, holds a single lease and validates reque
     assert.equal((await call('bravo','start',key,'one')).status,401);
     assert.equal(queries.length,0);
     assert.equal((await call('alpha','events',key,'one')).status,409);
-    assert.deepEqual(await call('alpha','start',key,'one'),{status:200,body:{cursor:42,city:'alpha'}});
-    assert.equal((await call('alpha','start',key,'two')).status,409);
+    assert.deepEqual(await call('alpha','start',key,'one',{operator:'host1'}),{status:200,body:{cursor:42,city:'alpha'}});
+    assert.equal((await call('alpha','start',key,'two',{operator:'host2'})).status,409);
+    assert.equal((await call('alpha','command',key,'one',{username:'host1',text:'?help',messageId:'host'})).status,409);
+    assert.equal((await fetch(base+'/v1/rooms/alpha/events',{headers:{authorization:'Bearer user-token'}})).status,409);
     assert.equal((await call('alpha','command',key,'one',{username:'guest',text:'?join Guest',messageId:'1'})).status,400);
     assert.equal((await call('alpha','command',key,'one',{username:'sam',text:'hello',messageId:'2'})).status,400);
     assert.equal((await call('alpha','events',key,'one',{online:[],after:-1})).status,400);
+    const help=await call('alpha','command',key,'one',{username:'new_player',text:'?help',messageId:'3'});
+    assert.equal(help.status,200);
+    assert.equal(help.body.reply.private,true);
+    assert.match(help.body.reply.text,/\?bank/);
+    assert.match(help.body.reply.text,/\?join <name>/);
+    for(const [idx,text] of ['?bank','?bag','?deposit 50','?help full'].entries()){
+      const blocked=await call('alpha','command',key,'one',{username:'public_player',text,messageId:'blocked'+idx,publicOnly:true});
+      assert.equal(blocked.status,400);assert.equal(blocked.body.error,'private replies unavailable');
+    }
+    assert.ok(!queries.some(q=>q.includes('INSERT INTO player_tokens')));
+
     assert.equal((await call('alpha','stop',key,'one')).status,200);
-    assert.equal((await call('alpha','start',key,'two')).status,200);
+    const stopped=await fetch(base+'/v1/rooms/alpha/events',{headers:{authorization:'Bearer user-token'}});
+    assert.equal((await stopped.json()).error,'not in this room');
+    assert.equal((await call('alpha','start',key,'two',{operator:'host2'})).status,200);
   } finally { server.closeAllConnections(); await new Promise<void>(r=>server.close(()=>r())); }
 });
 
@@ -57,4 +73,52 @@ test('bot feed returns public city news once and filters private recipients', as
       {id:2,type:'crime.mugged',text:'Private',room:false,to:['alice']},
     ],cursor:3,
   });
+});
+
+test('dashboard is room-key scoped and returns only public city roster, NPCs and aggregate statistics', async()=>{
+  const key='d'.repeat(32),queries:string[]=[];
+  const query=async(sql:string)=>{
+    queries.push(sql);
+    if(sql.startsWith('SELECT r.city_id'))return {rows:[{city_id:'city',name:'alpha'}]};
+    if(sql.includes('max(id)'))return {rows:[{n:5}]};
+    if(sql.startsWith('SELECT c.name,c.status'))return {rows:[{name:'Alpha',status:'active',world_status:'active',secret:'hidden'}]};
+    if(sql.includes('SELECT c.name,a.is_npc'))return {rows:[
+      {name:'Player One',username:'player1',district_slug:'market',is_npc:false,balance:98765,health:7},
+      {name:'Host Avatar',username:'host1',district_slug:'market',is_npc:false},
+      {name:'Shopkeeper',district_slug:'market',district:'Market',is_npc:true,npc_status:'active',npc_job:'Merchant',wallet:77777}
+    ]};
+    if(sql.startsWith('SELECT slug,name'))return {rows:[{slug:'market',name:'Market',security_rating:50,economic_rating:80}]};
+    if(sql.includes('count(*) FROM businesses'))return {rows:[{businesses:2,missions_available:3,missions_active:1,public_events:4}]};
+    if(sql.includes('event_type AS type')){
+      assert.match(sql,/visibility='public'/);
+      return {rows:[{type:'news',text:'Market opened',at:'2026-12-24T10:00:00Z',privateField:'do not return'}]};
+    }
+    if(['BEGIN','COMMIT','ROLLBACK'].includes(sql))return {rows:[]};
+    throw new Error('unexpected query '+sql);
+  };
+  const {server}=createApp({query,connect:async()=>({query,release(){}})} as unknown as pg.Pool,{alpha:key});
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+  const base='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/v1/rooms/';
+  const get=(room:string,token:string)=>fetch(base+room+'/bot/dashboard',{headers:{authorization:'Bearer '+token}});
+  try{
+    assert.equal((await get('alpha','wrong')).status,401);
+    assert.equal((await get('beta',key)).status,401);
+    assert.equal(queries.length,0);
+    const inactive=await (await get('alpha',key)).json();
+    assert.equal(inactive.relay.active,false);
+    assert.equal(inactive.stats.players,2);
+    const start=await fetch(base+'alpha/bot/start',{method:'POST',headers:{authorization:'Bearer '+key},body:JSON.stringify({instance:'one',operator:'host1'})});
+    assert.equal(start.status,200);
+    const res=await get('alpha',key);assert.equal(res.status,200);
+    const dashboard=await res.json();
+    assert.equal(dashboard.relay.operator,'host1');
+    assert.deepEqual(dashboard.players,[{name:'Player One',active:false}]);
+    assert.deepEqual(dashboard.npcs,[{name:'Shopkeeper',district:'Market',role:'Merchant',status:'active'}]);
+    assert.deepEqual(dashboard.stats,{players:1,activePlayers:0,npcs:1,businesses:2,availableMissions:3,activeMissions:1,publicEventsLastHour:4});
+    assert.equal(dashboard.districts[0].players,1);
+    assert.equal(dashboard.districts[0].npcs,1);
+    assert.deepEqual(dashboard.publicNews,[{type:'news',text:'Market opened',at:'2026-12-24T10:00:00Z'}]);
+    assert.doesNotMatch(JSON.stringify(dashboard),/98765|77777|privateField|Host Avatar|player1|secret/);
+    assert.ok(!queries.some(q=>/INSERT|UPDATE|DELETE/.test(q)));
+  }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
 });

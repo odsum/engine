@@ -1,6 +1,7 @@
 // Outbox delivery. An event is marked delivered only if `send` succeeds (at least once).
 import type pg from 'pg';
 import { transaction, type Db } from './db.ts';
+import { publicEventText } from './relay-policy.ts';
 
 export type Delivery = { id: number; type: string; text: string; room: boolean; to: string[] }; // to = chat user IDs
 
@@ -24,7 +25,7 @@ async function route(db: Db, provider: string, e: any): Promise<Delivery | null>
   }
   // The command reply already tells the actor about these.
   const echo = ['character.travelled', 'hustle.mission.accepted', 'job.completed'].includes(e.event_type);
-  return !echo && (room || to.length) ? { id: e.id, type: e.event_type, text: e.payload.text, room, to } : null;
+  return !echo && (room || to.length) ? { id: e.id, type: e.event_type, text: room ? publicEventText(e.event_type,e.payload.text) : e.payload.text, room, to } : null;
 }
 
 export async function deliverEvents(pool: pg.Pool, worldId: string, provider: string, send: (d: Delivery) => Promise<void> | void) {
