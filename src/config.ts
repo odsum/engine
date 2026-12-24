@@ -1,0 +1,19 @@
+// Balance values. A world overrides any of them through worlds.config (JSON).
+export const DEFAULTS = {
+  baseXp: 100, growthFactor: 1.5, startingCash: 200,
+  maxActiveMissions: 1, missionsPerTemplate: 2,
+  acceptCooldownSeconds: 10, travelCooldownSeconds: 5, workCooldownSeconds: 120,
+  crimeCooldownSeconds: 60, investigateCooldownSeconds: 30, heistCooldownSeconds: 900,
+  rateLimitMax: 8, rateLimitWindowSeconds: 10,
+  mugChance: 0.55, stealChance: 0.6, witnessChance: 0.6,
+  arrestSuspicion: 50, jailSecondsPerStar: 60, finePerStar: 50, bailPerStar: 150, arrestBounty: 100,
+  heatDecayPerMinute: 3, npcCrimeChance: 0.25, npcArrestChance: 0.2,
+  heistBaseChance: 0.35, heistPerCrew: 0.12, heistMaxCrew: 4,
+  crewCreateCost: 500,
+  substancesEnabled: true, effectSeconds: 900, comedownSeconds: 300, carryLimit: 10, stashLimit: 50,
+  demandPerHour: 10, licenceCost: 300,
+};
+export type Config = typeof DEFAULTS;
+
+// Total XP needed to leave `level`.
+export const requiredXp = (level: number, c: Config) => Math.floor(c.baseXp * level ** c.growthFactor);

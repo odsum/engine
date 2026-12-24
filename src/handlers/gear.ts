@@ -1,0 +1,67 @@
+import { GameError } from '../errors.ts';
+import { one, all, audit, stars, transfer, wallet, system, type Ctx, type Params } from '../core.ts';
+import { UPGRADES, findItem, licensed } from '../gear.ts';
+
+const owned = async (ctx: Ctx, name: string) => {
+  const item = await findItem(ctx, ctx.character.world_id, name);
+  if (!item.metadata.slot) throw new GameError('NOT_EQUIPMENT');
+  const s = await one(ctx.db, 'SELECT * FROM inventory_stacks WHERE character_id=$1 AND item_id=$2', [ctx.character.id, item.id]);
+  if (!s) throw new GameError('INSUFFICIENT_ITEMS', { required: 1, held: 0 });
+  return { item, stack: s };
+};
+
+export async function list(ctx: Ctx) {
+  const items = await all(ctx.db,
+    `SELECT i.name, i.metadata->>'slot' AS slot, s.condition_percent AS condition, s.metadata->>'upgrade' AS upgrade,
+       q.item_id IS NOT NULL AS equipped FROM inventory_stacks s JOIN items i ON i.id=s.item_id
+     LEFT JOIN equipment_slots q ON q.character_id=s.character_id AND q.item_id=s.item_id
+     WHERE s.character_id=$1 AND i.metadata ? 'slot' ORDER BY i.name`, [ctx.character.id]);
+  return { items, licence: await licensed(ctx, ctx.character.id) };
+}
+
+export async function equip(ctx: Ctx, p: Params) {
+  const { item } = await owned(ctx, p.item);
+  if (ctx.character.level < (item.metadata.level ?? 1)) throw new GameError('LEVEL_TOO_LOW', { required: item.metadata.level });
+  await ctx.db.query(`INSERT INTO equipment_slots VALUES ($1,$2,$3) ON CONFLICT (character_id, slot) DO UPDATE SET item_id=EXCLUDED.item_id`,
+    [ctx.character.id, item.metadata.slot, item.id]);
+  return { item: item.name };
+}
+
+export async function unequip(ctx: Ctx, p: Params) {
+  const r = await ctx.db.query('DELETE FROM equipment_slots WHERE character_id=$1 AND slot=lower($2)', [ctx.character.id, p.slot]);
+  if (!r.rowCount) throw new GameError('NOT_EQUIPMENT');
+  return { slot: p.slot.toLowerCase() };
+}
+
+export async function repair(ctx: Ctx, p: Params) {
+  const c = ctx.character, { item, stack } = await owned(ctx, p.item);
+  const cost = Math.ceil(item.base_value_minor * 0.3 * (100 - stack.condition_percent) / 100);
+  await transfer(ctx, c.world_id, 'gear.repair', wallet(c.id), system('fees'), cost);
+  await ctx.db.query('UPDATE inventory_stacks SET condition_percent=100 WHERE id=$1', [stack.id]);
+  return { item: item.name, cost };
+}
+
+export async function upgrade(ctx: Ctx, p: Params) {
+  const c = ctx.character, key = p.upgrade.toLowerCase(), up = UPGRADES[key];
+  if (!up) throw new GameError('UNKNOWN_UPGRADE');
+  const { item, stack } = await owned(ctx, p.item);
+  if (up.slot && up.slot !== item.metadata.slot) throw new GameError('UNKNOWN_UPGRADE');
+  if (stack.metadata.upgrade) throw new GameError('ALREADY_UPGRADED');
+  await transfer(ctx, c.world_id, 'gear.upgrade', wallet(c.id), system('fees'), up.cost);
+  await ctx.db.query(`UPDATE inventory_stacks SET metadata=jsonb_build_object('upgrade',$2::text) WHERE id=$1`, [stack.id, key]);
+  return { item: item.name, upgrade: key, cost: up.cost };
+}
+
+export async function licence(ctx: Ctx) {
+  const c = ctx.character;
+  const atStation = await one(ctx.db, `SELECT 1 FROM districts WHERE id=$1 AND slug='downtown'`, [c.district_id]);
+  if (!atStation) throw new GameError('NO_STATION_HERE');
+  if (c.level < 4) throw new GameError('LEVEL_TOO_LOW', { required: 4 });
+  if (await stars(ctx, c.id)) throw new GameError('WANTED');
+  if (await licensed(ctx, c.id)) throw new GameError('ALREADY_COMPLETED');
+  await transfer(ctx, c.world_id, 'licence.fee', wallet(c.id), system('fees'), ctx.config.licenceCost);
+  await ctx.db.query(`INSERT INTO licences(character_id, status) VALUES ($1,'active')
+    ON CONFLICT (character_id) DO UPDATE SET status='active', issued_at=now(), revoked_at=NULL`, [c.id]);
+  await audit(ctx, c, 'licence.issued');
+  return { cost: ctx.config.licenceCost };
+}

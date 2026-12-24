@@ -1,0 +1,54 @@
+// The chat room adapter. A bot only has to call handleMessage() and deliverEvents().
+import type pg from 'pg';
+import { transaction } from './db.ts';
+import { execute, lockWorld, type Options } from './engine.ts';
+import { toText } from './format.ts';
+import { stableId } from './seed.ts';
+import { transfer, system, wallet, type World } from './core.ts';
+import { DEFAULTS } from './config.ts';
+
+export type Message = {
+  provider: string;  // e.g. "discord"
+  userId: string;    // the platform's own user ID (never the display name)
+  messageId: string; // unique per message; a redelivered message keeps it
+  text: string;
+};
+export type Reply = { text: string; private: boolean } | null;
+
+// Replies with personal data should go to the player, not the whole room.
+const PRIVATE = new Set(['profile.get', 'inventory.list', 'police.cases', 'police.investigate', 'crew.info', 'help.get', 'gear.list', 'street.deal', 'stash.list', 'stash.put', 'stash.take', 'bank.deposit', 'bank.withdraw']);
+
+async function join(pool: pg.Pool, worldId: string, m: Message, name: string): Promise<string> {
+  if (!/^[A-Za-z][A-Za-z0-9 _-]{1,19}$/.test(name)) return '⚠️ Names are 2-20 letters or numbers, starting with a letter';
+  return transaction(pool, async (db) => {
+    await lockWorld(db, worldId);
+    const found = (await db.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=$2', [m.provider, m.userId])).rows[0];
+    const account = found?.account_id ?? stableId('account', m.provider, m.userId);
+    if ((await db.query('SELECT 1 FROM characters WHERE account_id=$1 AND world_id=$2', [account, worldId])).rowCount) return '👤 You already have a character. Try ?me';
+    if ((await db.query('SELECT 1 FROM characters WHERE world_id=$1 AND lower(name)=lower($2)', [worldId, name])).rowCount) return '🏷️ That name is taken';
+    if (!found) {
+      await db.query('INSERT INTO player_accounts(id, global_player_code) VALUES ($1,$2)', [account, `P${account.replaceAll('-', '').slice(0, 20)}`]);
+      await db.query('INSERT INTO platform_identities(account_id, provider, provider_user_id, verified_at) VALUES ($1,$2,$3,now())', [account, m.provider, m.userId]);
+    }
+    const c = (await db.query(
+      `INSERT INTO characters(account_id, world_id, city_id, district_id, name)
+       SELECT $1, $2, d.city_id, d.id, $3 FROM districts d WHERE d.world_id=$2 AND d.slug='market' RETURNING *`, [account, worldId, name])).rows[0];
+    const config = { ...DEFAULTS, ...(await db.query('SELECT config FROM worlds WHERE id=$1', [worldId])).rows[0].config };
+    const w: World = { db, config, rng: Math.random, requestId: null as any };
+    await transfer(w, worldId, 'starting.cash', system('starting_cash'), wallet(c.id), config.startingCash);
+    await db.query(`INSERT INTO audit_logs(account_id, character_id, world_id, action) VALUES ($1,$2,$3,'character.created')`, [account, c.id, worldId]);
+    await db.query(`INSERT INTO game_events(world_id, city_id, actor_character_id, event_type, visibility, payload)
+      VALUES ($1,$2,$3,'character.created','public',$4)`, [worldId, c.city_id, c.id, { text: `🆕 ${name} arrived in town` }]);
+    return `👋 Welcome to Port Vale, ${name}! You have ${config.startingCash}. Try ?look, ?hustle, ?jobs or ?help`;
+  });
+}
+
+export async function handleMessage(pool: pg.Pool, worldId: string, m: Message, options: Options = {}): Promise<Reply> {
+  if (!m.text.trim().startsWith('?')) return null; // ordinary chatter
+  const joining = /^\?join(?:\s+(.*))?$/i.exec(m.text.trim());
+  if (joining) return { text: await join(pool, worldId, m, (joining[1] ?? '').trim()), private: false };
+  const who = (await pool.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=$2', [m.provider, m.userId])).rows[0];
+  if (!who) return { text: '👤 No character yet. ?join <name>', private: false };
+  const result = await execute(pool, { accountId: who.account_id, worldId, input: m.text, requestId: stableId(m.provider, m.messageId) }, options);
+  return { text: toText(result), private: result.success && PRIVATE.has(result.action) };
+}

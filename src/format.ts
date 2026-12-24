@@ -1,0 +1,107 @@
+import type { Result } from './engine.ts';
+import { BUSINESSES, DISTRICTS, ITEMS, JOBS, MISSIONS, NPCS } from './content.ts';
+
+const findEmoji = (list: any[], fields: string[], value: string) => {
+  const normalized = String(value).trim().toLowerCase();
+  return list.find((entry) => fields.some((field) => String(entry[field] ?? '').toLowerCase() === normalized))?.emoji;
+};
+const itemEmoji = (value: string) => findEmoji(ITEMS, ['key', 'name'], value);
+const districtEmoji = (value: string) => findEmoji(DISTRICTS, ['slug', 'name'], value);
+const businessEmoji = (value: string) => findEmoji(BUSINESSES, ['key', 'name'], value);
+const jobEmoji = (value: string) => findEmoji(JOBS, ['key', 'title'], value);
+const missionEmoji = (value: string) => findEmoji(MISSIONS, ['key', 'title'], value);
+const npcEmoji = (value: string) => findEmoji(NPCS, ['name'], value);
+const withEmoji = (emoji: string | undefined, word: string) => emoji ? `${emoji} ${word}` : word;
+const withListEmojis = (values: string[], emojiFor: (value: string) => string | undefined) =>
+  values.map((value) => withEmoji(emojiFor(value), value)).join(', ');
+
+export const toJson = (r: Result) => JSON.stringify(r);
+const up = (d: any) => (d.levelledUp ? `\n⬆️ You reached level ${d.level}` : '');
+const rows = (title: string, list: any[], line: (x: any) => string, empty: string) =>
+  list.length ? [title, ...list.map(line)].join('\n') : empty;
+
+const OK: Record<string, (d: any) => string> = {
+  'help.get': (d) => `📖 Commands\n${d.commands.join(' · ')}`,
+  'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : ''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
+  'inventory.list': (d) => rows('🎒 Inventory', d.items, (i) => `${withEmoji(itemEmoji(i.key ?? i.name), i.name)} ×${i.quantity}`, '🎒 Your inventory is empty'),
+  'city.map': (d) => rows('🗺️ Port Vale', d.districts, (x) => `${x.here ? '📍' : '▫️'} ${withEmoji(districtEmoji(x.slug ?? x.name), x.name)} (${x.slug}): ${withListEmojis(String(x.places).split(', ').filter(Boolean), businessEmoji)}`, ''),
+  'city.look': (d) => `📍 ${withEmoji(districtEmoji(d.district), d.district)}\n🏪 ${d.places.length ? withListEmojis(d.places, businessEmoji) : 'nothing'}\n👥 ${d.people.length ? d.people.map((p: any) => `${withEmoji(npcEmoji(p.name), p.name)}${p.title ? ` (${p.title})` : ''}`).join(', ') : 'nobody'}`,
+  'city.travel': (d) => `🚶 You arrived at ${withEmoji(districtEmoji(d.district), d.district)}`,
+  'shop.list': (d) => rows('🛒 For sale here', d.goods, (g) => `${withEmoji(itemEmoji(g.key ?? g.name), g.name)} (${g.key}) · 💵 ${g.price} · ${g.stock} left · ${withEmoji(businessEmoji(g.shop), g.shop)}`, '🛒 No shop here. Try ?map'),
+  'shop.buy': (d) => `🛍️ Bought ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.cost}`,
+  'shop.sell': (d) => `💵 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.paid}`,
+  'item.use': (d) => `Used ${withEmoji(itemEmoji(d.item), d.item)} · ❤️ ${d.health}`,
+  'bank.deposit': (d) => `🏦 Deposited ${d.amount}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
+  'bank.withdraw': (d) => `🏧 Withdrew ${d.amount}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
+  'gear.list': (d) => `${rows('🗡️ Equipment', d.items, (i) => `${i.equipped ? '✅' : '▫️'} ${withEmoji(itemEmoji(i.name), i.name)} · ${i.condition}%${i.upgrade ? ` · ${i.upgrade}` : ''}`, '🗡️ You own no equipment')}\n🪪 Licence: ${d.licence ? 'yes' : 'no'}`,
+  'gear.equip': (d) => `✅ Equipped ${withEmoji(itemEmoji(d.item), d.item)}`,
+  'gear.unequip': (d) => `▫️ Cleared your ${d.slot} slot`,
+  'gear.repair': (d) => `🔧 Repaired ${withEmoji(itemEmoji(d.item), d.item)} for ${d.cost}`,
+  'gear.upgrade': (d) => `⚙️ ${withEmoji(itemEmoji(d.item), d.item)} got ${d.upgrade} for ${d.cost}`,
+  'gear.licence': (d) => `🪪 Licence issued for ${d.cost}`,
+  'street.prices': (d) => rows('📈 Street prices (yours first)', d.prices, (x) => `${x.district}: ${withEmoji(itemEmoji(x.item), x.item)} 💵 ${x.price} · wants ${x.demand}`, '📈 No market yet'),
+  'street.deal': (d) => `🤝 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.total}${up(d)}`,
+  'stash.list': (d) => rows('📦 Stash', d.items, (i) => `${withEmoji(itemEmoji(i.name), i.name)} ×${i.quantity}`, '📦 Your stash is empty'),
+  'stash.put': (d) => `📦 Stashed ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)}`,
+  'stash.take': (d) => `🎒 Took ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)}`,
+  'police.search': (d) => d.seized.length ? `👮 Seized from ${d.suspect}: ${d.seized.join(', ')}` : `👮 ${d.suspect} was clean`,
+  'job.list': (d) => rows('💼 Jobs (?apply <key>)', d.jobs, (j) => `${j.key}: ${withEmoji(jobEmoji(j.key ?? j.title), j.title)} · 💵 ${j.pay} · level ${j.level}`, 'No jobs'),
+  'job.apply': (d) => `🎉 You are now a ${withEmoji(jobEmoji(d.title), d.title)}. Use ?work`,
+  'job.quit': (d) => `👋 You quit as ${withEmoji(jobEmoji(d.title), d.title)}`,
+  'job.work': (d) => `💼 Shift done · 💵 +${d.pay} · ✨ +${d.xp} XP${up(d)}`,
+  'hustle.list': (d) => rows('💼 Hustles', d.missions, (m) => `#${m.code} ${withEmoji(missionEmoji(m.title), m.title)} (${withEmoji(npcEmoji(m.boss), m.boss)}): ${m.quantity}× ${withEmoji(itemEmoji(m.item), m.item)} ➜ ${withEmoji(businessEmoji(m.dropPlace), m.dropPlace)}, ${withEmoji(districtEmoji(m.dropAt), m.dropAt)} · 💵 ${m.reward} · ✨ ${m.xp}${m.status === 'available' ? '' : ' · ⏳ yours'}`, '💼 No hustles right now'),
+  'hustle.accept': (d) => `✅ Hustle #${d.code} accepted · ⏳ ${d.minutes} min`,
+  'hustle.complete': (d) => `🎉 Hustle #${d.code} complete\n💵 +${d.reward} · ✨ +${d.xp} XP${up(d)}`,
+  'crime.fight': (d) => d.won ? `🥊 You beat ${d.target} (-${d.damage} ❤️)${up(d)}` : `🤕 ${d.target} won. You lost ${d.damage} ❤️`,
+  'crime.mug': (d) => d.won ? `🔪 You got ${withEmoji(itemEmoji(d.loot), d.loot)} from ${d.target}` : `🏃 ${d.target} got away`,
+  'crime.steal': (d) => d.won ? `🤏 You pocketed ${withEmoji(itemEmoji(d.item), d.item)} from ${d.shop}` : `👀 Caught trying to take ${withEmoji(itemEmoji(d.item), d.item)}!`,
+  'heist.plan': (d) => `🤫 Job planned at ${d.bank}. Others: ?heist join, then you: ?heist go`,
+  'heist.join': (d) => `🤝 You are in. Crew of ${d.crew}`,
+  'heist.go': (d) => `🏦 ${d.status.replaceAll('_', ' ').toUpperCase()} · take ${d.total} · crew: ${d.crew.join(', ')}`,
+  'police.bail': (d) => `🔓 Bail paid: ${d.cost}`,
+  'police.cases': (d) => rows('🗂️ Open cases', d.cases, (k) => `#${k.code} ${k.type} · ${k.suspect} · 🔎 ${k.suspicion}% · ${k.lastSeen}`, '🗂️ No open cases'),
+  'police.investigate': (d) => `🔎 Case #${d.code}: ${d.suspect} is at ${d.suspicion}%${d.canArrest ? ' · 🚔 you can ?arrest' : ''}`,
+  'police.arrest': (d) => `🚔 Arrested ${d.suspect} · ${d.seconds}s jail · bounty ${d.bounty}${up(d)}`,
+  'crew.create': (d) => `🏴 Crew ${d.name} founded`,
+  'crew.invite': (d) => `✉️ Invited ${d.player} to ${d.crew}`,
+  'crew.join': (d) => `🤝 Welcome to ${d.name}`,
+  'crew.leave': (d) => `👋 You left ${d.name}`,
+  'crew.kick': (d) => `🥾 Removed ${d.player}`,
+  'crew.info': (d) => `🏴 ${d.name} · 💰 ${d.funds}\n${d.members.map((m: any) => `${m.role === 'leader' ? '👑' : '▫️'} ${m.name}`).join('\n')}`,
+  'crew.donate': (d) => `💰 Donated ${d.amount} to ${d.name}`,
+  'crew.withdraw': (d) => `💸 Took ${d.amount} from ${d.name}`,
+};
+
+const ERRORS: Record<string, string> = {
+  INVALID_COMMAND: '❓ Unknown command. Try ?help', INVALID_ARGUMENT: '⚠️ Check your command arguments. Try ?help',
+  UNAUTHORIZED: '🔒 Please sign in', FORBIDDEN: '⛔ You are not allowed to do that', IN_JAIL: '🔒 You are in jail. ?bail or wait',
+  CHARACTER_NOT_FOUND: '👤 No character yet. ?join <name>', INSUFFICIENT_FUNDS: '💸 Not enough money',
+  INSUFFICIENT_ITEMS: '📦 You do not have enough items', MISSION_NOT_FOUND: '🔍 Mission not found',
+  MISSION_UNAVAILABLE: '🚫 Mission not available', MISSION_EXPIRED: '⌛ Mission expired',
+  MISSION_LIMIT_REACHED: '🧳 Finish your current mission first', LEVEL_TOO_LOW: '📉 Your level is too low',
+  WRONG_DESTINATION: '📍 You are not at the delivery location', COOLDOWN_ACTIVE: '⏱️ Not yet, wait a bit',
+  ALREADY_COMPLETED: '☑️ Already completed', REQUEST_ID_REUSED: '🔁 Duplicate request ID', RATE_LIMITED: '🐢 Slow down',
+  UNKNOWN_PLACE: '🗺️ No such place. Try ?map', ALREADY_THERE: '📍 You are already there', ITEM_NOT_FOUND: '🔍 Not sold here',
+  OUT_OF_STOCK: '📭 Out of stock', NOT_USABLE: '🤷 You cannot use that', INVENTORY_FULL: '🎒 You cannot carry more',
+  JOB_NOT_FOUND: '🔍 No such job. Try ?jobs', ALREADY_EMPLOYED: '💼 Use ?quit first', NOT_EMPLOYED: '💼 You have no job. Try ?jobs',
+  TARGET_NOT_HERE: '👀 They are not here. Try ?look', TOO_HURT: '🩹 Someone is too hurt to fight',
+  OFFICERS_CANNOT: '👮 Police cannot do that. ?quit first', NOTHING_TO_STEAL: '🤷 Nothing to steal here',
+  CASE_NOT_FOUND: '🔍 No such open case', NOT_ENOUGH_EVIDENCE: '🔎 Not enough evidence. ?investigate first', NOT_JAILED: '🙂 You are not in jail',
+  NO_BANK_HERE: '🏦 There is no bank here (try downtown)', HEIST_IN_PROGRESS: '🤫 A job is already being planned',
+  NO_HEIST: '🤷 No job planned. ?heist plan', ALREADY_JOINED: '☑️ You are already in', CREW_FULL: '🚫 The crew is full',
+  NOT_IN_CREW: '🏴 You are not in a crew', ALREADY_IN_CREW: '🏴 Already in a crew', NAME_TAKEN: '🏷️ That name is taken',
+  NOT_EQUIPMENT: '🗡️ That is not something you can equip', UNKNOWN_UPGRADE: '⚙️ Upgrades: grip, reinforced, lining',
+  ALREADY_UPGRADED: '⚙️ Already upgraded', ALREADY_OWNED: '☑️ You already own one', NO_STATION_HERE: '🏛️ Visit the station downtown',
+  WANTED: '🚨 Not while you are wanted', SUBSTANCES_OFF: '🚫 Substances are off in this city', DEALERS_ONLY: '🕶️ Dealers only. ?apply dealer',
+  NO_BUYERS: '🤷 Not enough buyers here. Try ?prices', NOT_SELLABLE: '🚫 Shops will not buy that. Dealers use ?deal',
+  NO_STASH_HERE: '📦 Your stash is in The Back Room (industrial)', EFFECT_ACTIVE: '🫠 Wait for the last one to wear off',
+  TOO_GROGGY: '😵 Too groggy for that right now', HAS_CONTRABAND: '🚫 Get rid of illegal goods first',
+  USE_DEAL: '🕶️ Dealers earn with ?deal', NO_GROUNDS: '⚖️ No grounds to search them',
+  PLAYER_NOT_FOUND: '🔍 No such player', NO_INVITE: '✉️ No invite from that crew', INTERNAL_ERROR: '🛠️ Something went wrong',
+};
+
+export function toText(r: Result): string {
+  if (r.success) return OK[r.action](r.data);
+  const wait = r.error.details.retryAfterSeconds;
+  return (ERRORS[r.error.code] ?? ERRORS.INTERNAL_ERROR) + (wait ? ` (${wait}s)` : '');
+}

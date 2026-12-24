@@ -1,0 +1,287 @@
+// Fights, theft, police work and bank heists.
+import { GameError } from '../errors.ts';
+import { one, all, emit, audit, between, addHeat, stars, balance, transfer, addItem, grantXp, findHere, isOfficer,
+  system, wallet, type Ctx, type World, type Params, type Character } from '../core.ts';
+import { gear, wear, confiscate, settleEffects } from '../gear.ts';
+
+async function civilian(ctx: Ctx) {
+  if (await isOfficer(ctx, ctx.character.id)) throw new GameError('OFFICERS_CANNOT');
+}
+
+// Every crime leaves a record. A witness also opens a case against the suspect.
+export async function recordCrime(w: World, c: Character, type: 'fight' | 'theft' | 'bank_robbery' | 'other',
+  outcome: string, heat: number, witnessed: boolean) {
+  const crime = await one(w.db,
+    `INSERT INTO crime_records(world_id, city_id, district_id, primary_character_id, crime_type, outcome, heat_added)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [c.world_id, c.city_id, c.district_id, c.id, type, outcome, heat]);
+  if (witnessed) {
+    const k = await one(w.db,
+      `INSERT INTO police_cases(world_id, city_id, department_id, crime_record_id, case_type)
+       SELECT $1,$2,(SELECT id FROM police_departments WHERE city_id=$2 LIMIT 1),$3,$4 RETURNING id, code`,
+      [c.world_id, c.city_id, crime.id, type]);
+    await w.db.query(`INSERT INTO police_case_suspects(case_id, character_id, suspicion_score, status) VALUES ($1,$2,$3,'person_of_interest')`,
+      [k.id, c.id, between(w.rng, 25, 45)]);
+    await emit(w, c, 'police.case.opened', `🗂️ New case #${k.code}: ${type.replace('_', ' ')}`, 'police_private');
+  }
+  await addHeat(w, c, heat);
+  return crime.id as string;
+}
+
+export async function fight(ctx: Ctx, p: Params) {
+  await civilian(ctx);
+  const c = ctx.character, t = await findHere(ctx, p.target);
+  if (c.health < 20 || t.health < 20) throw new GameError('TOO_HURT');
+  await settleEffects(ctx, c.world_id);
+  const me = await gear(ctx, c.id), them = await gear(ctx, t.id);
+  const mine = c.level * 2 + me.attack + between(ctx.rng, 1, 20);
+  const theirs = t.level * 2 + them.attack + them.defence + between(ctx.rng, 1, 20);
+  const won = mine >= theirs;
+  const [hit, taken] = won ? [me, them] : [them, me];
+  const damage = Math.max(5, between(ctx.rng, 15, 30) + Math.floor(hit.attack / 2) - Math.floor(taken.defence / 2));
+  await ctx.db.query('UPDATE characters SET health=GREATEST(health-$2,1) WHERE id=$1', [won ? t.id : c.id, damage]);
+  await wear(ctx, c.id);
+  await wear(ctx, t.id);
+  // Gunfire is always noticed.
+  await recordCrime(ctx, c, 'fight', won ? 'success' : 'failed', me.firearm ? 23 : 8, me.firearm || ctx.rng() < ctx.config.witnessChance);
+  const xp = won ? await grantXp(ctx, c.id, 15) : {};
+  await emit(ctx, c, 'crime.fight', `🥊 ${c.name} attacked ${t.name} and ${won ? 'won' : 'lost'}`, 'public');
+  return { target: t.name, won, damage, weapons: me.items, ...xp };
+}
+
+export async function mug(ctx: Ctx, p: Params) {
+  await civilian(ctx);
+  const c = ctx.character, t = await findHere(ctx, p.target);
+  const me = await gear(ctx, c.id);
+  const won = ctx.rng() < ctx.config.mugChance + me.attack * 0.01;
+  let loot = 0;
+  if (won) {
+    // NPC pockets are refilled from the system; players only lose what they carry.
+    const cash = t.is_npc ? between(ctx.rng, 20, 80) : await balance(ctx, c.world_id, wallet(t.id));
+    loot = Math.min(cash, between(ctx.rng, 20, 80));
+    await transfer(ctx, c.world_id, 'crime.mug', t.is_npc ? system('npc_cash') : wallet(t.id), wallet(c.id), loot);
+    if (!t.is_npc) await emit(ctx, t, 'crime.mugged', `😠 ${c.name} mugged you for ${loot}. Keep cash in the bank!`);
+  }
+  await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance);
+  return { target: t.name, won, loot };
+}
+
+export async function steal(ctx: Ctx) {
+  await civilian(ctx);
+  const c = ctx.character;
+  const goods = await one(ctx.db,
+    `SELECT b.id AS business_id, b.name AS shop, i.id AS item_id, i.name FROM businesses b
+     JOIN business_inventory bi ON bi.business_id=b.id JOIN items i ON i.id=bi.item_id
+     WHERE b.district_id=$1 AND bi.quantity>0 AND bi.unit_price_minor>0 AND NOT (i.metadata ?| array['slot','substance'])
+     ORDER BY random() LIMIT 1`, [c.district_id]);
+  if (!goods) throw new GameError('NOTHING_TO_STEAL');
+  const won = ctx.rng() < ctx.config.stealChance;
+  if (won) {
+    await ctx.db.query('UPDATE business_inventory SET quantity=quantity-1 WHERE business_id=$1 AND item_id=$2',
+      [goods.business_id, goods.item_id]);
+    await addItem(ctx, c.id, goods.item_id, 1);
+  }
+  await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', won ? 10 : 15, !won || ctx.rng() < ctx.config.witnessChance);
+  return { shop: goods.shop, item: goods.name, won };
+}
+
+// ---- police ----
+async function officer(ctx: Ctx) {
+  if (!(await isOfficer(ctx, ctx.character.id))) throw new GameError('FORBIDDEN', { reason: 'police only' });
+}
+
+export async function cases(ctx: Ctx) {
+  await officer(ctx);
+  await audit(ctx, ctx.character, 'police.cases.view');
+  return { cases: await all(ctx.db,
+    `SELECT k.code, k.case_type AS type, c.name AS suspect, s.suspicion_score AS suspicion, d.name AS "lastSeen"
+     FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id JOIN characters c ON c.id=s.character_id
+     JOIN districts d ON d.id=c.district_id
+     WHERE k.city_id=$1 AND k.status IN ('open','active') AND c.id<>$2 ORDER BY s.suspicion_score DESC, k.code DESC LIMIT 8`,
+    [ctx.character.city_id, ctx.character.id]) };
+}
+
+export async function investigate(ctx: Ctx, p: Params) {
+  await officer(ctx);
+  const k = await one(ctx.db,
+    `SELECT k.id, k.code, s.character_id, s.suspicion_score, c.name FROM police_cases k
+     JOIN police_case_suspects s ON s.case_id=k.id JOIN characters c ON c.id=s.character_id
+     WHERE k.code=$1 AND k.city_id=$2 AND k.status IN ('open','active') AND c.id<>$3`,
+    [p.case_id, ctx.character.city_id, ctx.character.id]);
+  if (!k) throw new GameError('CASE_NOT_FOUND');
+  const suspicion = Math.min(100, k.suspicion_score + between(ctx.rng, 15, 35));
+  await ctx.db.query(`UPDATE police_case_suspects SET suspicion_score=$3, status=$4, updated_at=now() WHERE case_id=$1 AND character_id=$2`,
+    [k.id, k.character_id, suspicion, suspicion >= ctx.config.arrestSuspicion ? 'prime_suspect' : 'active_suspect']);
+  await ctx.db.query(`UPDATE police_cases SET status='active' WHERE id=$1`, [k.id]);
+  await audit(ctx, ctx.character, 'police.investigate', k.id, { suspicion });
+  return { code: k.code, suspect: k.name, suspicion, canArrest: suspicion >= ctx.config.arrestSuspicion };
+}
+
+export async function search(ctx: Ctx, p: Params) {
+  await officer(ctx);
+  const t = await findHere(ctx, p.target);
+  const reason = (await stars(ctx, t.id)) > 0 || await one(ctx.db, `SELECT 1 FROM police_case_suspects s JOIN police_cases k ON k.id=s.case_id
+    WHERE s.character_id=$1 AND k.status IN ('open','active')`, [t.id]);
+  if (!reason) throw new GameError('NO_GROUNDS');
+  if (await one(ctx.db, `SELECT 1 FROM cooldowns WHERE character_id=$1 AND action_key='searched' AND available_at>now()`, [t.id]))
+    throw new GameError('COOLDOWN_ACTIVE');
+  await ctx.db.query(`INSERT INTO cooldowns(character_id, action_key, available_at) VALUES ($1,'searched',now()+interval '5 minutes')
+    ON CONFLICT (character_id, action_key) DO UPDATE SET available_at=EXCLUDED.available_at`, [t.id]);
+  const seized = await confiscate(ctx, t.id, false);
+  if (seized.length) await recordCrime(ctx, t, 'other', 'interrupted', 10, true);
+  await audit(ctx, ctx.character, 'police.search', t.id, { seized });
+  await emit(ctx, t, 'police.searched', seized.length ? `👮 You were searched and lost ${seized.join(', ')}` : '👮 You were searched');
+  return { suspect: t.name, seized };
+}
+
+// Shared by player officers, NPC police and failed heists.
+export async function jail(w: World, suspect: Character, caseId: string | null, officerId: string | null, reason: string) {
+  const level = Math.max(1, await stars(w, suspect.id));
+  const seized = await confiscate(w, suspect.id, true);
+  await w.db.query(`UPDATE licences SET status='revoked', revoked_at=now() WHERE character_id=$1 AND status='active'`, [suspect.id]);
+  const seconds = (level + seized.length) * w.config.jailSecondsPerStar;
+  const cash = await balance(w, suspect.world_id, wallet(suspect.id));
+  const fine = Math.min(cash, level * w.config.finePerStar);
+  const arrest = await one(w.db,
+    `INSERT INTO arrests(case_id, character_id, officer_id, reason_code) VALUES ($1,$2,$3,$4) RETURNING id`,
+    [caseId, suspect.id, officerId, reason]);
+  await w.db.query(`INSERT INTO jail_records(arrest_id, character_id, sentence_seconds, release_at)
+    VALUES ($1,$2,$3,now()+make_interval(secs => $3::int))`, [arrest.id, suspect.id, seconds]);
+  await w.db.query(`UPDATE characters SET status='jailed' WHERE id=$1`, [suspect.id]);
+  await w.db.query(`UPDATE wanted_status SET heat_score=0, wanted_stars=0, updated_at=now() WHERE character_id=$1`, [suspect.id]);
+  await w.db.query(`UPDATE police_cases SET status='closed', closed_at=now() WHERE status IN ('open','active')
+    AND id IN (SELECT case_id FROM police_case_suspects WHERE character_id=$1)`, [suspect.id]);
+  await transfer(w, suspect.world_id, 'police.fine', wallet(suspect.id), system('fines'), fine);
+  await emit(w, suspect, 'police.arrest.completed', `🚔 ${suspect.name} was arrested: ${seconds}s in jail, fined ${fine}${seized.length ? `, lost ${seized.join(', ')}` : ''}`, 'public');
+  return { suspect: suspect.name, seconds, fine };
+}
+
+export async function arrest(ctx: Ctx, p: Params) {
+  await officer(ctx);
+  const t = await findHere(ctx, p.target);
+  const k = await one(ctx.db,
+    `SELECT k.id FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id
+     WHERE s.character_id=$1 AND k.status IN ('open','active') AND s.suspicion_score>=$2 ORDER BY s.suspicion_score DESC LIMIT 1`,
+    [t.id, ctx.config.arrestSuspicion]);
+  if (!k) throw new GameError('NOT_ENOUGH_EVIDENCE');
+  const o = await one(ctx.db, `SELECT id FROM police_officers WHERE character_id=$1 AND status='active'`, [ctx.character.id]);
+  const result = await jail(ctx, t, k.id, o.id, 'case');
+  await transfer(ctx, ctx.character.world_id, 'police.bounty', system('payroll'), wallet(ctx.character.id), ctx.config.arrestBounty);
+  const xp = await grantXp(ctx, ctx.character.id, 40, 2);
+  await audit(ctx, ctx.character, 'police.arrest', t.id, result);
+  return { ...result, bounty: ctx.config.arrestBounty, ...xp };
+}
+
+export async function bail(ctx: Ctx) {
+  const c = ctx.character;
+  if (c.status !== 'jailed') throw new GameError('NOT_JAILED');
+  const record = await one(ctx.db, `SELECT id, sentence_seconds FROM jail_records WHERE character_id=$1 AND status='incarcerated'`, [c.id]);
+  const cost = Math.max(1, Math.ceil(record.sentence_seconds / ctx.config.jailSecondsPerStar)) * ctx.config.bailPerStar;
+  const account = { kind: 'bank' as const, key: c.id };
+  const source = (await balance(ctx, c.world_id, account)) >= cost ? account : wallet(c.id);
+  await transfer(ctx, c.world_id, 'police.bail', source, system('fines'), cost);
+  await ctx.db.query(`UPDATE jail_records SET status='released', released_at=now() WHERE id=$1`, [record.id]);
+  await ctx.db.query(`UPDATE characters SET status='active' WHERE id=$1`, [c.id]);
+  await audit(ctx, c, 'police.bail', record.id, { cost });
+  return { cost };
+}
+
+// ---- bank heist: ?heist plan -> others ?heist join -> planner ?heist go ----
+const planning = (ctx: Ctx) => one(ctx.db,
+  `SELECT r.*, b.name AS bank_name, b.difficulty, b.min_reward_minor, b.max_reward_minor, b.business_id
+   FROM bank_robberies r JOIN bank_locations b ON b.id=r.bank_id
+   WHERE r.city_id=$1 AND r.status='started' AND r.started_at > now() - interval '5 minutes'`, [ctx.character.city_id]);
+
+async function atBank(ctx: Ctx) {
+  const b = await one(ctx.db, `SELECT b.* FROM bank_locations b JOIN businesses s ON s.id=b.business_id
+    WHERE b.city_id=$1 AND b.active AND s.district_id=$2`, [ctx.character.city_id, ctx.character.district_id]);
+  if (!b) throw new GameError('NO_BANK_HERE');
+  return b;
+}
+
+async function ready(ctx: Ctx) {
+  await civilian(ctx);
+  const cd = await one(ctx.db, `SELECT ceil(extract(epoch FROM available_at-now()))::int AS wait FROM cooldowns
+    WHERE character_id=$1 AND action_key='heist' AND available_at>now()`, [ctx.character.id]);
+  if (cd) throw new GameError('COOLDOWN_ACTIVE', { retryAfterSeconds: cd.wait });
+}
+
+export async function heistPlan(ctx: Ctx) {
+  await ready(ctx);
+  const c = ctx.character, b = await atBank(ctx);
+  if (await planning(ctx)) throw new GameError('HEIST_IN_PROGRESS');
+  const r = await one(ctx.db,
+    `INSERT INTO bank_robberies(bank_id, world_id, city_id, leader_character_id, status, request_id)
+     VALUES ($1,$2,$3,$4,'started',$5) RETURNING id`, [b.id, c.world_id, c.city_id, c.id, ctx.requestId]);
+  await ctx.db.query('INSERT INTO bank_robbery_participants(robbery_id, character_id, share_percent) VALUES ($1,$2,0)', [r.id, c.id]);
+  await emit(ctx, c, 'bank.robbery.planned', `🤫 ${c.name} is planning a job at ${b.name}. ?heist join`, 'public');
+  return { bank: b.name };
+}
+
+export async function heistJoin(ctx: Ctx) {
+  await ready(ctx);
+  await atBank(ctx);
+  const r = await planning(ctx);
+  if (!r) throw new GameError('NO_HEIST');
+  const n = await one(ctx.db, `SELECT count(*) AS n, bool_or(character_id=$2) AS joined FROM bank_robbery_participants WHERE robbery_id=$1`,
+    [r.id, ctx.character.id]);
+  if (n.joined) throw new GameError('ALREADY_JOINED');
+  if (n.n >= ctx.config.heistMaxCrew) throw new GameError('CREW_FULL');
+  await ctx.db.query('INSERT INTO bank_robbery_participants(robbery_id, character_id, share_percent) VALUES ($1,$2,0)',
+    [r.id, ctx.character.id]);
+  return { crew: n.n + 1 };
+}
+
+export async function heistGo(ctx: Ctx) {
+  const c = ctx.character, r = await planning(ctx);
+  if (!r) throw new GameError('NO_HEIST');
+  if (r.leader_character_id !== c.id) throw new GameError('FORBIDDEN', { reason: 'only the planner can start it' });
+  await civilian(ctx);
+  await atBank(ctx);
+  // Only people still free and standing at the bank take part.
+  const crew: (Character & { picks: boolean })[] = await all(ctx.db,
+    `SELECT c.*, EXISTS(SELECT 1 FROM inventory_stacks s JOIN items i ON i.id=s.item_id
+        WHERE s.character_id=c.id AND i.item_key='lockpick') AS picks
+     FROM bank_robbery_participants p JOIN characters c ON c.id=p.character_id
+     WHERE p.robbery_id=$1 AND c.status='active' AND c.district_id=$2
+       AND NOT EXISTS(SELECT 1 FROM police_officers o WHERE o.character_id=c.id AND o.status='active')
+     ORDER BY (c.id=$3) DESC, c.name`, [r.id, c.district_id, c.id]);
+  await settleEffects(ctx, c.world_id);
+  const kit = new Map<string, Awaited<ReturnType<typeof gear>>>();
+  for (const m of crew) kit.set(m.id, await gear(ctx, m.id));
+  const firepower = [...kit.values()].reduce((s, g) => s + g.attack, 0);
+  const armed = [...kit.values()].some((g) => g.firearm);
+  const chance = Math.min(0.9, Math.max(0.05, ctx.config.heistBaseChance + ctx.config.heistPerCrew * (crew.length - 1)
+    + (crew.some((m) => m.picks) ? 0.1 : 0) + Math.min(0.2, Math.max(0, firepower) * 0.008) + (crew.reduce((s, m) => s + m.level, 0) / crew.length - 1) * 0.02
+    - (r.difficulty - 50) / 200));
+  const roll = ctx.rng();
+  const status = roll < chance * 0.75 ? 'success' : roll < chance ? 'partial_success'
+    : roll < chance + (1 - chance) * 0.4 ? 'under_investigation' : roll < chance + (1 - chance) * 0.7 ? 'failed' : 'arrested';
+  let total = 0;
+  if (status === 'success' || status === 'partial_success') {
+    total = between(ctx.rng, r.min_reward_minor, r.max_reward_minor);
+    if (status === 'partial_success') total = Math.floor(total / 2);
+  }
+  const share = Math.floor(total / crew.length);
+  const outcome = total ? (status === 'success' ? 'success' : 'partial') : status === 'arrested' ? 'arrested' : 'failed';
+  for (const [i, m] of crew.entries()) {
+    const paid = i === 0 ? total - share * (crew.length - 1) : share; // planner gets the remainder
+    await transfer(ctx, c.world_id, 'bank.robbery', { kind: 'business', key: r.business_id }, wallet(m.id), paid);
+    await ctx.db.query('UPDATE bank_robbery_participants SET share_percent=$3, paid_minor=$4 WHERE robbery_id=$1 AND character_id=$2',
+      [r.id, m.id, (100 / crew.length).toFixed(2), paid]);
+    await ctx.db.query(`INSERT INTO cooldowns(character_id, action_key, available_at) VALUES ($1,'heist',now()+make_interval(secs => $2))
+      ON CONFLICT (character_id, action_key) DO UPDATE SET available_at=EXCLUDED.available_at`, [m.id, ctx.config.heistCooldownSeconds]);
+    await wear(ctx, m.id);
+    // A job that goes wrong gets people hurt; armour softens it.
+    if (status === 'failed' || status === 'arrested') {
+      await ctx.db.query('UPDATE characters SET health=GREATEST(1, health-$2) WHERE id=$1',
+        [m.id, Math.max(0, between(ctx.rng, 15, 35) - kit.get(m.id)!.defence * 3)]);
+    }
+    await recordCrime(ctx, m, 'bank_robbery', outcome, armed ? 65 : 50, status === 'under_investigation' || ctx.rng() < ctx.config.witnessChance);
+    if (status === 'arrested') await jail(ctx, m, null, null, 'caught_in_act');
+    else if (total) await grantXp(ctx, m.id, 80, 3);
+  }
+  await ctx.db.query('UPDATE bank_robberies SET status=$2, reward_total_minor=$3, completed_at=now(), metadata=$4 WHERE id=$1',
+    [r.id, status, total, { roll, chance }]);
+  await emit(ctx, c, 'bank.robbery.completed', `🏦 ${r.bank_name} heist: ${status.replaceAll('_', ' ')}, take ${total}`, 'public');
+  return { bank: r.bank_name, status, total, crew: crew.map((m) => m.name) };
+}

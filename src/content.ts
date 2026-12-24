@@ -1,0 +1,75 @@
+// Default city. Edit this file to change places, people, prices, jobs and missions.
+export const CITY = { slug: 'port-vale', name: 'Port Vale', emoji: '🌃' };
+
+export const DISTRICTS = [
+  { slug: 'downtown', name: 'Downtown', emoji: '🏦', security: 80 },
+  { slug: 'market', name: 'Little Italy', emoji: '🍝', security: 50 },
+  { slug: 'docks', name: 'The Docks', emoji: '⚓', security: 20 },
+  { slug: 'industrial', name: 'The Foundry', emoji: '🧪', security: 35 },
+];
+
+export const ITEMS = [
+  { key: 'coffee', name: 'Double Espresso', emoji: '☕', price: 10, meta: {} },
+  { key: 'parts', name: 'Stolen Car Parts', emoji: '🚗', price: 30, meta: {} },
+  { key: 'package', name: 'Dead Drop Parcel', emoji: '📦', price: 50, meta: {} },
+  { key: 'medkit', name: 'Trauma Kit', emoji: '🩹', price: 40, meta: { heal: 50 } },
+  { key: 'bat', name: 'Louisville Slugger', emoji: '🏏', price: 80, meta: { slot: 'weapon', attack: 6 } },
+  { key: 'knife', name: 'Switchblade', emoji: '🔪', price: 120, meta: { slot: 'weapon', attack: 7 } },
+  { key: 'baton', name: 'Tactical Baton', emoji: '🔦', price: 200, meta: { slot: 'weapon', attack: 8, police: true } },
+  { key: 'pistol', name: 'Chrome 9mm', emoji: '🔫', price: 600, meta: { slot: 'weapon', attack: 10, level: 4, firearm: true, licence: true } },
+  { key: 'shotgun', name: 'Sawed-Off Shotgun', emoji: '💥', price: 1400, meta: { slot: 'weapon', attack: 12, level: 7, firearm: true, illegal: true } },
+  { key: 'jacket', name: 'Kevlar Trench', emoji: '🧥', price: 150, meta: { slot: 'armour', defence: 3 } },
+  { key: 'vest', name: 'Ballistic Vest', emoji: '🦺', price: 700, meta: { slot: 'armour', defence: 6, level: 4, licence: true } },
+  // Fictional substances: game effects only.
+  { key: 'bluecaps', name: 'Xanax', emoji: '💊', price: 50, meta: { substance: true } },
+  { key: 'greenleaf', name: 'Kush', emoji: '🌿', price: 40, meta: { substance: true, illegal: true } },
+  { key: 'neon', name: 'Molly', emoji: '🪩', price: 90, meta: { substance: true, illegal: true } },
+  { key: 'halo', name: 'Pepsi', emoji: '❄️', price: 160, meta: { substance: true, illegal: true } },
+  { key: 'meth', name: 'Blue Sky Meth', emoji: '🧪', price: 220, meta: { substance: true, illegal: true } },
+  { key: 'lockpick', name: 'Lockpick Set', emoji: '🗝️', price: 60, meta: {} },
+  { key: 'burner', name: 'Burner Phone', emoji: '📱', price: 45, meta: { heatDrop: 18 } },
+];
+
+export const BUSINESSES = [
+  { key: 'bank', name: 'First Vale Bank', emoji: '🏦', district: 'downtown', sells: [] },
+  { key: 'diner', name: "Satriale's Diner", emoji: '🍝', district: 'downtown', sells: [] },
+  { key: 'grocery', name: "Sal's Bodega", emoji: '🛒', district: 'market', sells: ['coffee', 'medkit', 'bluecaps'] },
+  { key: 'hardware', name: 'Ironworks Supply', emoji: '🔧', district: 'industrial', sells: ['parts', 'bat', 'jacket'] },
+  { key: 'garage', name: "Vince's Chop Shop", emoji: '🏎️', district: 'docks', sells: [] },
+  { key: 'pawn', name: 'Diamond Pawn', emoji: '💎', district: 'docks', sells: ['package', 'lockpick', 'knife', 'burner'] },
+  { key: 'backroom', name: 'The Velvet Room', emoji: '🕶️', district: 'industrial', sells: ['greenleaf', 'neon', 'halo', 'meth'] },
+  { key: 'armory', name: 'Continental Armory', emoji: '🎯', district: 'docks', sells: ['pistol', 'shotgun', 'vest'] },
+];
+
+export const JOBS = [
+  { key: 'courier', title: 'Mule / Courier', emoji: '🛵', type: 'contract', pay: 40, level: 1 },
+  { key: 'clerk', title: 'Front Cashier', emoji: '🧾', type: 'shift', pay: 50, level: 1 },
+  { key: 'mechanic', title: 'Chop Shop Tech', emoji: '🔩', type: 'hourly', pay: 70, level: 2 },
+  { key: 'teacher', title: 'Chem Professor', emoji: '🧪', type: 'teacher', pay: 80, level: 3 },
+  { key: 'police', title: 'Dirty Beat Cop', emoji: '🚓', type: 'police', pay: 75, level: 2 },
+  { key: 'dealer', title: 'Street Plug', emoji: '💼', type: 'dealer', pay: 0, level: 2 },
+];
+
+export const MISSIONS = [
+  { key: 'coffee_run', title: 'Morning Sit-Down', emoji: '☕', boss: 'Mama Rosalia', item: 'coffee', quantity: 3, to: 'diner', reward: 90, xp: 60, rep: 1, level: 1, minutes: 30, heat: 0 },
+  { key: 'parts_drop', title: 'Midnight VIN Swap', emoji: '🚗', boss: 'Vince "The Wrench"', item: 'parts', quantity: 2, to: 'garage', reward: 150, xp: 90, rep: 2, level: 1, minutes: 30, heat: 0 },
+  { key: 'quiet_parcel', title: 'No-Name Courier', emoji: '📦', boss: 'Gus "The Broker"', item: 'package', quantity: 1, to: 'backroom', reward: 260, xp: 120, rep: 3, level: 2, minutes: 15, heat: 15 },
+  { key: 'night_market', title: 'After-Hours Pack', emoji: '🌿', boss: 'Doc Heisenberg', item: 'greenleaf', quantity: 3, to: 'pawn', reward: 220, xp: 110, rep: 2, level: 2, minutes: 30, heat: 12 },
+  { key: 'padding', title: 'Suit Up the Crew', emoji: '🧥', boss: 'Mae "The Tailor"', item: 'jacket', quantity: 1, to: 'garage', reward: 240, xp: 100, rep: 2, level: 2, minutes: 30, heat: 0 },
+  { key: 'white_winter', title: 'White Christmas', emoji: '❄️', boss: 'Gus "The Broker"', item: 'halo', quantity: 2, to: 'diner', reward: 540, xp: 180, rep: 5, level: 3, minutes: 20, heat: 28 },
+];
+
+export const NPCS = [
+  { name: 'Mama Rosalia', emoji: '👵', role: 'boss', district: 'market', level: 8 },
+  { name: 'Vince "The Wrench"', emoji: '🛠️', role: 'boss', district: 'docks', level: 10 },
+  { name: 'Gus "The Broker"', emoji: '🕴️', role: 'boss', district: 'industrial', level: 12 },
+  { name: 'Doc Heisenberg', emoji: '🧪', role: 'boss', district: 'industrial', level: 9 },
+  { name: 'Mae "The Tailor"', emoji: '🕶️', role: 'boss', district: 'docks', level: 11 },
+  { name: 'Detective Diaz', emoji: '👮', role: 'police', district: 'downtown', level: 5, job: 'police', weapon: 'baton' },
+  { name: 'Officer Kline', emoji: '🚔', role: 'police', district: 'market', level: 4, job: 'police', weapon: 'baton' },
+  { name: 'Slick Eddie', emoji: '🎲', role: 'criminal', district: 'docks', level: 2, weapon: 'knife' },
+  { name: 'Nina "Razor"', emoji: '🗡️', role: 'criminal', district: 'industrial', level: 3, weapon: 'knife' },
+  { name: 'Sal the Clerk', emoji: '🧾', role: 'worker', district: 'market', level: 1, job: 'clerk' },
+  { name: 'Dee the Mule', emoji: '🏍️', role: 'worker', district: 'downtown', level: 1, job: 'courier' },
+  { name: 'Tommy "Two-Guns"', emoji: '🚬', role: 'criminal', district: 'downtown', level: 4, weapon: 'pistol' },
+];

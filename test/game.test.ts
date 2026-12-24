@@ -1,0 +1,284 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { randomUUID as uuid } from 'node:crypto';
+import pg from 'pg';
+import { seed, stableId } from '../src/seed.ts';
+import { tick } from '../src/tick.ts';
+import { handleMessage } from '../src/chat.ts';
+import { execute } from '../src/engine.ts';
+import { deliverEvents, type Delivery } from '../src/events.ts';
+import { COMMANDS } from '../src/commands.ts';
+
+const name = `engine_test_${process.pid}`;
+const admin = new pg.Pool({ database: 'postgres' });
+let pool: pg.Pool, world: string;
+const q = async (sql: string, a: unknown[] = []) => (await pool.query(sql, a)).rows;
+const win = () => 0, lose = () => 0.999;
+
+const say = async (user: string, text: string, rng?: () => number, messageId = uuid()) =>
+  (await handleMessage(pool, world, { provider: 'test', userId: user, messageId, text }, { rng }))!.text;
+const ok = async (user: string, text: string, expect: RegExp, rng?: () => number) => assert.match(await say(user, text, rng), expect, `${user} ${text}`);
+const idOf = async (n: string) => (await q('SELECT id FROM characters WHERE world_id=$1 AND name=$2', [world, n]))[0].id;
+const set = async (n: string, column: string, value: unknown) => q(`UPDATE characters SET ${column}=$2 WHERE id=$1`, [await idOf(n), value]);
+const at = async (n: string, slug: string) => set(n, 'district_id', (await q('SELECT id FROM districts WHERE world_id=$1 AND slug=$2', [world, slug]))[0].id);
+const rest = () => q('DELETE FROM cooldowns');
+const money = async (n: string) => (await q(`SELECT COALESCE(SUM(e.amount_minor),0)::int AS b FROM transaction_entries e
+  JOIN ledger_accounts a ON a.id=e.ledger_account_id WHERE a.account_code=$1`, [`wallet:${await idOf(n)}`]))[0].b;
+const fund = async (n: string, amount: number) => q(`SELECT post_ledger_transaction($1,gen_random_uuid(),'test.fund','test',
+  jsonb_build_array(jsonb_build_object('ledger_account_id',(SELECT id FROM ledger_accounts WHERE account_code='system:starting_cash'),'amount_minor',-$3::int),
+    jsonb_build_object('ledger_account_id',(SELECT id FROM ledger_accounts WHERE account_code=$2),'amount_minor',$3::int)))`, [world, `wallet:${await idOf(n)}`, amount]);
+const code = async (title: string) => (await q(`SELECT m.code FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
+  WHERE m.status='available' AND t.title_template=$1 ORDER BY m.code LIMIT 1`, [title]))[0].code;
+
+before(async () => {
+  await admin.query(`CREATE DATABASE ${name}`);
+  pool = new pg.Pool({ database: name });
+  for (const f of readdirSync(new URL('../db/', import.meta.url)).sort())
+    await pool.query(readFileSync(new URL(`../db/${f}`, import.meta.url), 'utf8'));
+  world = await seed(pool);
+  await q(`UPDATE worlds SET config='{"rateLimitMax":100000}' WHERE id=$1`, [world]);
+  await tick(pool, world, { rng: lose });
+  await ok('alice', '?join Alice', /Welcome/);
+  await ok('bob', '?join Bob', /Welcome/);
+});
+after(async () => { await pool.end(); await admin.query(`DROP DATABASE ${name}`); await admin.end(); });
+
+test('seeding and ticking twice changes nothing', async () => {
+  const count = async () => (await q(`SELECT (SELECT count(*) FROM characters)::int AS c, (SELECT count(*) FROM hustle_missions)::int AS m`))[0];
+  const first = await count();
+  await seed(pool); await tick(pool, world, { rng: lose });
+  assert.deepEqual(await count(), first);
+  assert.equal(first.m, 10);
+});
+
+test('parsing, errors, help and NPC accounts', async () => {
+  await ok('alice', '?dance', /Unknown/);
+  await ok('alice', '?lookx', /Unknown/);
+  await ok('alice', '?deposit lots', /arguments/);
+  await ok('alice', '?me extra', /arguments/);
+  await ok('bob', '?join Other', /already/);
+  await ok('carol', '?join alice', /taken/);
+  await ok('carol', '?me', /join/);
+  await ok('alice', '?help', /\?heist plan/);
+  assert.equal(await handleMessage(pool, world, { provider: 'test', userId: 'alice', messageId: uuid(), text: 'hello all' }), null);
+  const npc = stableId(world, 'npc-account', 'Big Vince');
+  const r = await execute(pool, { accountId: npc, worldId: world, input: '?me' });
+  assert.equal(!r.success && r.error.code, 'UNAUTHORIZED');
+  assert.ok(COMMANDS.length > 30);
+});
+
+test('mission loop: accept, travel, buy, travel, deliver once', async () => {
+  const m = await code('Coffee Run');
+  await ok('alice', `?accept ${m}`, /accepted/);
+  await ok('alice', '?shop', /Coffee/);
+  await ok('alice', '?buy coffee 3', /Bought 3/);
+  await ok('alice', `?deliver ${m}`, /not at the delivery/);
+  await ok('alice', '?travel downtown', /Downtown/);
+  const message = uuid(), before = await money('Alice');
+  const [a, b] = await Promise.all([1, 2].map(() => say('alice', `?deliver ${m}`, undefined, message)));
+  assert.equal(a, b);
+  assert.equal((await money('Alice')) - before, 90);
+  await ok('alice', `?deliver ${m}`, /Already/);
+});
+
+test('shops, items, bank and jobs', async () => {
+  await rest(); await ok('alice', '?go market', /Market/);
+  await ok('alice', '?buy medkit', /Medkit/);
+  await ok('alice', '?sell medkit', /Sold/);
+  await ok('alice', '?buy Sealed Package', /Not sold/);
+  await ok('alice', '?deposit 100', /Deposited/);
+  await ok('alice', '?withdraw 9999', /Not enough/);
+  await ok('alice', '?apply police', /level is too low/);
+  await ok('alice', '?apply courier', /Courier/);
+  await ok('alice', '?work', /Shift done/);
+  await ok('alice', '?work', /wait/);
+  await ok('alice', '?quit', /quit/);
+});
+
+test('crime, police player, arrest, jail and bail', async () => {
+  await set('Bob', 'level', 3);
+  await ok('bob', '?apply police', /Police/);
+  await ok('bob', '?mug Alice', /Police cannot/);
+  await ok('alice', '?cases', /not allowed/);
+  await ok('alice', '?mug Bob', /You got/, win);
+  await ok('bob', '?cases', /Alice/);
+  const k = (await q(`SELECT k.code FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id WHERE s.character_id=$1`, [await idOf('Alice')]))[0].code;
+  await ok('bob', '?arrest Alice', /Not enough evidence/);
+  await ok('bob', `?investigate ${k}`, /can \?arrest/, lose);
+  await ok('bob', '?arrest Alice', /Arrested Alice/);
+  await ok('alice', '?travel docks', /in jail/);
+  await ok('alice', '?me', /in jail/);
+  await q(`INSERT INTO cooldowns(character_id, action_key, available_at) VALUES ($1,'x',now())`, [await idOf('Alice')]);
+  await ok('alice', '?bail', /Bail paid|Not enough money/);
+  await q(`UPDATE jail_records SET started_at=now()-interval '1 hour', release_at=now()-interval '1 second' WHERE status='incarcerated'`);
+  await tick(pool, world, { rng: lose });
+  await ok('alice', '?me', /👤 Alice\n/);
+  await ok('bob', '?quit', /quit/);
+});
+
+test('fight and steal', async () => {
+  await rest(); await at('Alice', 'docks');
+  await ok('alice', '?fight slick eddie', /You beat|won/, win);
+  await rest(); await ok('alice', '?steal', /pocketed/, win);
+});
+
+test('crew and heist pay the whole take exactly once', async () => {
+  await rest();
+  await ok('alice', '?crew create Night Owls', /Not enough/);
+  await fund('Alice', 100); await fund('Bob', 100);
+  await q(`UPDATE worlds SET config=config||'{"crewCreateCost":10}' WHERE id=$1`, [world]);
+  await ok('alice', '?crew create Night Owls', /founded/);
+  await ok('bob', '?crew join Night Owls', /No invite/);
+  await ok('alice', '?crew invite Bob', /Invited/);
+  await ok('bob', '?crew join night owls', /Welcome/);
+  await ok('bob', '?crew withdraw 1', /not allowed/);
+  await ok('bob', '?crew donate 5', /Donated/);
+  await ok('alice', '?crew', /Night Owls · 💰 5/);
+  await at('Alice', 'downtown'); await at('Bob', 'downtown');
+  const before = (await money('Alice')) + (await money('Bob'));
+  await ok('alice', '?heist plan', /planned/);
+  await ok('bob', '?heist join', /Crew of 2/);
+  await ok('bob', '?heist go', /not allowed/);
+  await ok('alice', '?heist go', /SUCCESS · take 600/, win);
+  assert.equal((await money('Alice')) + (await money('Bob')) - before, 600);
+  await ok('alice', '?heist go', /No job/);
+  await ok('alice', '?heist plan', /wait/);
+  await ok('alice', '?me', /⭐⭐⭐/);
+  await ok('bob', '?crew leave', /left/);
+  await ok('alice', '?crew leave', /left/);
+});
+
+test('NPCs commit crimes and patrols catch wanted players', async () => {
+  await q(`UPDATE police_cases SET status='closed'`);
+  await tick(pool, world, { rng: win });
+  assert.ok((await q(`SELECT 1 FROM game_events WHERE event_type='npc.crime'`)).length >= 2);
+  assert.equal((await q(`SELECT status FROM characters WHERE id=$1`, [await idOf('Alice')]))[0].status, 'jailed');
+});
+
+test('fresh heat is not wiped by a stale decay clock', async () => {
+  const id = await idOf('Bob');
+  await q(`INSERT INTO wanted_status(character_id, heat_score, last_decay_at) VALUES ($1,0,now()-interval '1 day')
+    ON CONFLICT (character_id) DO UPDATE SET heat_score=0, wanted_stars=0, last_decay_at=now()-interval '1 day'`, [id]);
+  await rest(); await at('Bob', 'market'); await set('Bob', 'status', 'active');
+  await ok('bob', '?steal', /pocketed|Caught/, win);
+  await tick(pool, world, { rng: lose });
+  assert.ok((await q('SELECT heat_score FROM wanted_status WHERE character_id=$1', [id]))[0].heat_score > 0);
+});
+
+test('events reach the right audience once', async () => {
+  const sent: Delivery[] = [];
+  while (await deliverEvents(pool, world, 'test', (d) => { sent.push(d); }));
+  assert.ok(sent.some((d) => d.room && /arrived in town/.test(d.text)));
+  assert.ok(sent.filter((d) => d.type === 'crime.mugged').every((d) => !d.room && d.to.join() === 'bob'));
+  assert.equal(await deliverEvents(pool, world, 'test', () => { throw new Error('should be empty'); }), 0);
+});
+
+test('rate limit, audit trail and balanced ledger', async () => {
+  await q(`UPDATE worlds SET config='{"rateLimitMax":3}' WHERE id=$1`, [world]);
+  await q('DELETE FROM rate_limits');
+  const replies: string[] = [];
+  for (let i = 0; i < 5; i++) replies.push(await say('bob', '?me'));
+  assert.match(replies[4], /Slow down/);
+  const actions = (await q('SELECT DISTINCT action FROM audit_logs')).map((r) => r.action);
+  for (const a of ['character.created', 'police.arrest', 'organization.joined']) assert.ok(actions.includes(a), a);
+  assert.equal((await q('SELECT sum(amount_minor)::int AS n FROM transaction_entries'))[0].n, 0);
+});
+
+const reset = async () => {
+  await q(`UPDATE worlds SET config='{"rateLimitMax":100000}' WHERE id=$1`, [world]);
+  await q('DELETE FROM rate_limits'); await rest();
+  await q(`UPDATE police_cases SET status='closed'`); await q('DELETE FROM wanted_status');
+  await q(`UPDATE characters SET status='active', health=100 WHERE world_id=$1`, [world]);
+  await q(`UPDATE jail_records SET status='released'`);
+};
+const held = async (n: string, key: string) => (await q(`SELECT COALESCE(SUM(s.quantity),0)::int AS n FROM inventory_stacks s
+  JOIN items i ON i.id=s.item_id WHERE s.character_id=$1 AND i.item_key=$2`, [await idOf(n), key]))[0].n;
+
+test('weapons and armour: buy, equip, upgrade, fight, wear, repair', async () => {
+  await reset();
+  await ok('dan', '?join Dan', /Welcome/); await fund('Dan', 5000); await set('Dan', 'level', 7);
+  await at('Dan', 'docks');
+  await ok('dan', '?buy pocket knife', /Bought/);
+  await ok('dan', '?buy knife', /already own/);
+  await ok('dan', '?equip pocket knife', /Equipped/);
+  await ok('dan', '?upgrade grip pocket knife', /got grip/);
+  await ok('dan', '?fight slick eddie', /You beat/, win);
+  await ok('dan', '?weapons', /Pocket Knife · 95% · grip/);
+  await ok('dan', '?repair knife', /Repaired Pocket Knife for 2/);
+  await ok('dan', '?buy shotgun', /Bought/);
+  await ok('dan', '?sell shotgun', /will not buy/);
+  await at('Dan', 'downtown');
+  await ok('dan', '?licence', /Not while you are wanted|Licence issued/);
+});
+
+test('armed heist has better odds', async () => {
+  const chance = async () => (await q(`SELECT (metadata->>'chance')::float AS c FROM bank_robberies WHERE metadata ? 'chance' ORDER BY completed_at DESC LIMIT 1`))[0].c;
+  const run = async () => { await reset(); await at('Dan', 'downtown'); await ok('dan', '?heist plan', /planned/); await ok('dan', '?heist go', /take/, win); return chance(); };
+  await reset(); await ok('dan', '?unequip weapon', /Cleared/);
+  const bare = await run();
+  await reset(); await ok('dan', '?equip shotgun', /Equipped/);
+  assert.ok((await run()) > bare + 0.05);
+});
+
+test('dealer: buy, stash, deal within demand, search and arrest', async () => {
+  await reset(); await tick(pool, world, { rng: lose });
+  await ok('eve', '?join Eve', /Welcome/); await fund('Eve', 3000); await set('Eve', 'level', 3);
+  await at('Eve', 'industrial');
+  await ok('eve', '?deal neon', /Dealers only/);
+  await ok('eve', '?apply dealer', /Drug Dealer/);
+  await ok('eve', '?work', /\?deal/);
+  await ok('eve', '?buy neon 11', /cannot carry/);
+  await ok('eve', '?buy neon 8', /Bought 8/);
+  await ok('eve', '?stash put neon 5', /Stashed 5/);
+  await at('Eve', 'docks');
+  const before = await money('Eve'), message = uuid();
+  await say('eve', '?deal neon 2', lose, message); await say('eve', '?deal neon 2', lose, message);
+  assert.equal(await held('Eve', 'neon'), 1);
+  assert.ok((await money('Eve')) > before);
+  await q('UPDATE market_prices SET demand_left=0');
+  await ok('eve', '?deal neon', /Not enough buyers/);
+
+  await set('Bob', 'level', 3); await at('Bob', 'docks');
+  await ok('bob', '?apply police', /Police/);
+  await ok('bob', '?weapons', /Stun Baton/);
+  await ok('bob', '?search Eve', /No grounds/);
+  await q(`INSERT INTO wanted_status(character_id, heat_score, wanted_stars) VALUES ($1,30,2)
+    ON CONFLICT (character_id) DO UPDATE SET heat_score=30, wanted_stars=2`, [await idOf('Eve')]);
+  await ok('bob', '?search Eve', /Seized from Eve: 1× Neon/);
+  assert.equal(await held('Eve', 'neon'), 0);
+  assert.equal((await q('SELECT sum(quantity)::int AS n FROM stashes'))[0].n, 5);
+  await ok('bob', '?quit', /quit/);
+  assert.equal(await held('Bob', 'baton'), 0);
+});
+
+test('arrest takes firearms and revokes the licence', async () => {
+  await reset(); await at('Dan', 'downtown'); await at('Bob', 'downtown');
+  await ok('dan', '?licence', /Licence issued|Already/);
+  await q(`UPDATE characters SET level=3 WHERE id=$1`, [await idOf('Bob')]);
+  await ok('bob', '?apply police', /Police/);
+  await q(`INSERT INTO wanted_status(character_id, heat_score, wanted_stars) VALUES ($1,30,2)`, [await idOf('Dan')]);
+  await ok('dan', '?steal', /./, lose);
+  await at('Dan', 'downtown');
+  await q(`UPDATE police_case_suspects SET suspicion_score=90 WHERE character_id=$1`, [await idOf('Dan')]);
+  await q(`UPDATE police_cases SET status='open' WHERE id IN (SELECT case_id FROM police_case_suspects WHERE character_id=$1)`, [await idOf('Dan')]);
+  await ok('bob', '?arrest Dan', /Arrested/);
+  assert.equal(await held('Dan', 'shotgun'), 0);
+  assert.equal(await held('Dan', 'knife'), 1);
+  assert.equal((await q(`SELECT status FROM licences WHERE character_id=$1`, [await idOf('Dan')]))[0].status, 'revoked');
+  await ok('bob', '?quit', /quit/);
+});
+
+test('substance effects start once and crash once', async () => {
+  await reset(); await at('Eve', 'industrial');
+  await ok('eve', '?stash take neon 2', /Took 2/);
+  await ok('eve', '?use neon', /Used Neon/);
+  await ok('eve', '?use neon', /wear off/);
+  await q('UPDATE active_effects SET ends_at=now(), blocked_until=now()');
+  await q(`UPDATE characters SET health=50 WHERE id=$1`, [await idOf('Eve')]);
+  await tick(pool, world, { rng: lose }); await tick(pool, world, { rng: lose });
+  assert.equal((await q('SELECT health FROM characters WHERE id=$1', [await idOf('Eve')]))[0].health, 45); // -15 once, +5 twice
+  await q(`UPDATE worlds SET config=config||'{"substancesEnabled":false}' WHERE id=$1`, [world]);
+  await ok('eve', '?use neon', /are off/);
+  assert.equal((await q('SELECT sum(amount_minor)::int AS n FROM transaction_entries'))[0].n, 0);
+});

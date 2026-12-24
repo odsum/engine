@@ -1,0 +1,8 @@
+{
+  "name": "city-engine",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "scripts": { "play": "node --experimental-strip-types src/play.ts", "test": "node --experimental-strip-types --test test/*.test.ts" },
+  "dependencies": { "pg": "^8" }
+}
