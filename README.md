@@ -109,7 +109,7 @@ Test the presentation helper without a database:
 node --experimental-strip-types --test test/presentation.test.ts
 ```
 
-## Trusted native StumbleChat room bot (DAYZVIEW 0.17.3)
+## Trusted native StumbleChat room bot (DAYZVIEW 0.17.4)
 Deploy the engine before updating the extension. Bot access is disabled unless a room is explicitly configured.
 No SQL migration is required. Use a high-entropy secret per room and keep it outside version control:
 
@@ -122,7 +122,7 @@ npm run serve
 
 Replace `port-vale` with the exact lowercase StumbleChat room slug. For systemd or Docker, inject the same
 JSON environment variable via your secret configuration and keep it out of logs. Use HTTPS in production.
-Each bot endpoint requires the configured room's Bearer key. POST relay requests also require a unique browser instance ID:
+Each bot endpoint requires the configured room's Bearer key. POST gameplay relay requests also require a unique browser instance ID; the read-only dashboard does not:
 
 | POST /v1/rooms/:room/bot/… | JSON body |
 | --- | --- |
@@ -163,7 +163,7 @@ No database migration is needed. Existing non-host player routes still operate n
 
 ### City operator dashboard (0.17.2)
 
-`GET /v1/rooms/:room/bot/dashboard` requires that room's Bearer key and returns
+`POST /v1/rooms/:room/bot/dashboard` (empty JSON object) or the compatible GET endpoint requires that room's Bearer key and returns
 only city/world status, aggregate counts, district statistics, public character
 names/recent presence, NPC names/roles/status, recent public news and current
 relay status. It does not start a lease or authenticate/enter a player. No
@@ -204,3 +204,16 @@ Native PMs require a trusted neutral host: the room key is privileged and the
 operator account can see them. PMs are enabled by default, with a setting to
 disable them. The operator cannot play while hosting. Direct extension players
 use their own tokens without routing their private game results through the bot.
+
+
+### Dashboard transport fix (0.17.4)
+
+The read-only dashboard supports POST with an empty JSON object so it can use
+the same transport and room-key Authorization header as the gameplay relay.
+GET is retained for compatibility. Neither method starts or renews a lease,
+and both share the existing 20 refreshes/minute limit and strict room-key
+validation. The server sends no-store responses. If the gameplay relay has
+authenticated but the dashboard rejects the same room key, verify routing
+and Authorization forwarding at the reverse proxy for the dashboard path.
+The live relay can only be confirmed after a successful authenticated request,
+not by the extension toggle alone.

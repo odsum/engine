@@ -148,7 +148,9 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
     // The host dashboard is a separate read-only operation; it neither starts nor renews a bot lease
     // and never enters a player, executes a command, reads private events or returns a player token.
     if(action==='dashboard') {
-      if(req.method!=='GET')throw new HttpError(405,'method not allowed');
+      if(req.method!=='GET'&&req.method!=='POST')throw new HttpError(405,'method not allowed');
+      // Use the same authenticated POST transport as the live relay, while keeping GET compatibility.
+      if(req.method==='POST')await body(req);
       const t=Date.now(), hits=(dashboardCalls.get(room)??[]).filter(n=>t-n<60000);
       if(hits.length>=20)throw new HttpError(429,'dashboard refresh limit');
       hits.push(t);dashboardCalls.set(room,hits);

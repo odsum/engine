@@ -100,16 +100,22 @@ test('dashboard is room-key scoped and returns only public city roster, NPCs and
   await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
   const base='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/v1/rooms/';
   const get=(room:string,token:string)=>fetch(base+room+'/bot/dashboard',{headers:{authorization:'Bearer '+token}});
+  const post=(room:string,token:string)=>fetch(base+room+'/bot/dashboard',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:'{}'});
   try{
     assert.equal((await get('alpha','wrong')).status,401);
     assert.equal((await get('beta',key)).status,401);
+    assert.equal((await post('alpha','wrong')).status,401);
+    assert.equal((await post('beta',key)).status,401);
     assert.equal(queries.length,0);
     const inactive=await (await get('alpha',key)).json();
     assert.equal(inactive.relay.active,false);
     assert.equal(inactive.stats.players,2);
+    const inactivePost=await post('alpha',key);
+    assert.equal(inactivePost.status,200);
+    assert.equal((await inactivePost.json()).relay.active,false);
     const start=await fetch(base+'alpha/bot/start',{method:'POST',headers:{authorization:'Bearer '+key},body:JSON.stringify({instance:'one',operator:'host1'})});
     assert.equal(start.status,200);
-    const res=await get('alpha',key);assert.equal(res.status,200);
+    const res=await post('alpha',key);assert.equal(res.status,200);
     const dashboard=await res.json();
     assert.equal(dashboard.relay.operator,'host1');
     assert.deepEqual(dashboard.players,[{name:'Player One',active:false}]);
