@@ -24,7 +24,8 @@ export async function inventory(ctx: Ctx) {
 }
 
 export async function map(ctx: Ctx) {
-  return { districts: await all(ctx.db,
+  const city = await one(ctx.db, 'SELECT name FROM cities WHERE id=$1', [ctx.character.city_id]);
+  return { city: city.name, districts: await all(ctx.db,
     `SELECT d.slug, d.name, d.id=$2 AS here, COALESCE(string_agg(b.name, ', ' ORDER BY b.name),'') AS places
      FROM districts d LEFT JOIN businesses b ON b.district_id=d.id WHERE d.city_id=$1
      GROUP BY d.id ORDER BY d.name`, [ctx.character.city_id, ctx.character.district_id]) };

@@ -1,8 +1,8 @@
 // A pretend chat room in your terminal. Type "alice: ?join Alice", then "alice: ?look".
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
 import pg from 'pg';
+import { migrate } from './migrate.ts';
 import { seed } from './seed.ts';
 import { tick } from './tick.ts';
 import { handleMessage } from './chat.ts';
@@ -10,14 +10,7 @@ import { deliverEvents } from './events.ts';
 
 const pool = new pg.Pool({ database: process.env.PGDATABASE ?? 'city' });
 
-// Apply any migration not yet recorded.
-await pool.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY)');
-const dir = new URL('../db/', import.meta.url);
-for (const f of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
-  if ((await pool.query('SELECT 1 FROM schema_migrations WHERE name=$1', [f])).rowCount) continue;
-  await pool.query(readFileSync(new URL(f, dir), 'utf8'));
-  await pool.query('INSERT INTO schema_migrations VALUES ($1)', [f]);
-}
+await migrate(pool);
 const world = await seed(pool);
 const flush = () => deliverEvents(pool, world, 'console', (d) => console.log(d.room ? `[room] ${d.text}` : `[to ${d.to.join(', ')}] ${d.text}`));
 const beat = async () => { await tick(pool, world); await flush(); };

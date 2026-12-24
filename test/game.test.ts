@@ -49,7 +49,7 @@ test('seeding and ticking twice changes nothing', async () => {
   const first = await count();
   await seed(pool); await tick(pool, world, { rng: lose });
   assert.deepEqual(await count(), first);
-  assert.equal(first.m, 10);
+  assert.equal(first.m, 12);
 });
 
 test('parsing, errors, help and NPC accounts', async () => {
@@ -62,16 +62,16 @@ test('parsing, errors, help and NPC accounts', async () => {
   await ok('carol', '?me', /join/);
   await ok('alice', '?help', /\?heist plan/);
   assert.equal(await handleMessage(pool, world, { provider: 'test', userId: 'alice', messageId: uuid(), text: 'hello all' }), null);
-  const npc = stableId(world, 'npc-account', 'Big Vince');
+  const npc = stableId(world, 'npc-account', 'Vince "The Wrench"');
   const r = await execute(pool, { accountId: npc, worldId: world, input: '?me' });
   assert.equal(!r.success && r.error.code, 'UNAUTHORIZED');
   assert.ok(COMMANDS.length > 30);
 });
 
 test('mission loop: accept, travel, buy, travel, deliver once', async () => {
-  const m = await code('Coffee Run');
+  const m = await code('Morning Sit-Down');
   await ok('alice', `?accept ${m}`, /accepted/);
-  await ok('alice', '?shop', /Coffee/);
+  await ok('alice', '?shop', /Espresso/);
   await ok('alice', '?buy coffee 3', /Bought 3/);
   await ok('alice', `?deliver ${m}`, /not at the delivery/);
   await ok('alice', '?travel downtown', /Downtown/);
@@ -83,10 +83,10 @@ test('mission loop: accept, travel, buy, travel, deliver once', async () => {
 });
 
 test('shops, items, bank and jobs', async () => {
-  await rest(); await ok('alice', '?go market', /Market/);
-  await ok('alice', '?buy medkit', /Medkit/);
+  await rest(); await ok('alice', '?go market', /Little Italy/);
+  await ok('alice', '?buy medkit', /Trauma Kit/);
   await ok('alice', '?sell medkit', /Sold/);
-  await ok('alice', '?buy Sealed Package', /Not sold/);
+  await ok('alice', '?buy Dead Drop Parcel', /Not sold/);
   await ok('alice', '?deposit 100', /Deposited/);
   await ok('alice', '?withdraw 9999', /Not enough/);
   await ok('alice', '?apply police', /level is too low/);
@@ -98,7 +98,7 @@ test('shops, items, bank and jobs', async () => {
 
 test('crime, police player, arrest, jail and bail', async () => {
   await set('Bob', 'level', 3);
-  await ok('bob', '?apply police', /Police/);
+  await ok('bob', '?apply police', /Cop/);
   await ok('bob', '?mug Alice', /Police cannot/);
   await ok('alice', '?cases', /not allowed/);
   await ok('alice', '?mug Bob', /You got/, win);
@@ -199,13 +199,13 @@ test('weapons and armour: buy, equip, upgrade, fight, wear, repair', async () =>
   await reset();
   await ok('dan', '?join Dan', /Welcome/); await fund('Dan', 5000); await set('Dan', 'level', 7);
   await at('Dan', 'docks');
-  await ok('dan', '?buy pocket knife', /Bought/);
+  await ok('dan', '?buy switchblade', /Bought/);
   await ok('dan', '?buy knife', /already own/);
-  await ok('dan', '?equip pocket knife', /Equipped/);
-  await ok('dan', '?upgrade grip pocket knife', /got grip/);
+  await ok('dan', '?equip switchblade', /Equipped/);
+  await ok('dan', '?upgrade grip switchblade', /got grip/);
   await ok('dan', '?fight slick eddie', /You beat/, win);
-  await ok('dan', '?weapons', /Pocket Knife · 95% · grip/);
-  await ok('dan', '?repair knife', /Repaired Pocket Knife for 2/);
+  await ok('dan', '?weapons', /Switchblade · 95% · grip/);
+  await ok('dan', '?repair knife', /Repaired 🔪 Switchblade for 2/);
   await ok('dan', '?buy shotgun', /Bought/);
   await ok('dan', '?sell shotgun', /will not buy/);
   await at('Dan', 'downtown');
@@ -226,7 +226,7 @@ test('dealer: buy, stash, deal within demand, search and arrest', async () => {
   await ok('eve', '?join Eve', /Welcome/); await fund('Eve', 3000); await set('Eve', 'level', 3);
   await at('Eve', 'industrial');
   await ok('eve', '?deal neon', /Dealers only/);
-  await ok('eve', '?apply dealer', /Drug Dealer/);
+  await ok('eve', '?apply dealer', /Street Plug/);
   await ok('eve', '?work', /\?deal/);
   await ok('eve', '?buy neon 11', /cannot carry/);
   await ok('eve', '?buy neon 8', /Bought 8/);
@@ -240,12 +240,12 @@ test('dealer: buy, stash, deal within demand, search and arrest', async () => {
   await ok('eve', '?deal neon', /Not enough buyers/);
 
   await set('Bob', 'level', 3); await at('Bob', 'docks');
-  await ok('bob', '?apply police', /Police/);
-  await ok('bob', '?weapons', /Stun Baton/);
+  await ok('bob', '?apply police', /Cop/);
+  await ok('bob', '?weapons', /Tactical Baton/);
   await ok('bob', '?search Eve', /No grounds/);
   await q(`INSERT INTO wanted_status(character_id, heat_score, wanted_stars) VALUES ($1,30,2)
     ON CONFLICT (character_id) DO UPDATE SET heat_score=30, wanted_stars=2`, [await idOf('Eve')]);
-  await ok('bob', '?search Eve', /Seized from Eve: 1× Neon/);
+  await ok('bob', '?search Eve', /Seized from Eve: 1× Molly/);
   assert.equal(await held('Eve', 'neon'), 0);
   assert.equal((await q('SELECT sum(quantity)::int AS n FROM stashes'))[0].n, 5);
   await ok('bob', '?quit', /quit/);
@@ -256,7 +256,7 @@ test('arrest takes firearms and revokes the licence', async () => {
   await reset(); await at('Dan', 'downtown'); await at('Bob', 'downtown');
   await ok('dan', '?licence', /Licence issued|Already/);
   await q(`UPDATE characters SET level=3 WHERE id=$1`, [await idOf('Bob')]);
-  await ok('bob', '?apply police', /Police/);
+  await ok('bob', '?apply police', /Cop/);
   await q(`INSERT INTO wanted_status(character_id, heat_score, wanted_stars) VALUES ($1,30,2)`, [await idOf('Dan')]);
   await ok('dan', '?steal', /./, lose);
   await at('Dan', 'downtown');
@@ -272,7 +272,7 @@ test('arrest takes firearms and revokes the licence', async () => {
 test('substance effects start once and crash once', async () => {
   await reset(); await at('Eve', 'industrial');
   await ok('eve', '?stash take neon 2', /Took 2/);
-  await ok('eve', '?use neon', /Used Neon/);
+  await ok('eve', '?use neon', /Used 🪩 Molly/);
   await ok('eve', '?use neon', /wear off/);
   await q('UPDATE active_effects SET ends_at=now(), blocked_until=now()');
   await q(`UPDATE characters SET health=50 WHERE id=$1`, [await idOf('Eve')]);

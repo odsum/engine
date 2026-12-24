@@ -24,7 +24,7 @@ const OK: Record<string, (d: any) => string> = {
   'help.get': (d) => `📖 Commands\n${d.commands.join(' · ')}`,
   'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : ''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
   'inventory.list': (d) => rows('🎒 Inventory', d.items, (i) => `${withEmoji(itemEmoji(i.key ?? i.name), i.name)} ×${i.quantity}`, '🎒 Your inventory is empty'),
-  'city.map': (d) => rows('🗺️ Port Vale', d.districts, (x) => `${x.here ? '📍' : '▫️'} ${withEmoji(districtEmoji(x.slug ?? x.name), x.name)} (${x.slug}): ${withListEmojis(String(x.places).split(', ').filter(Boolean), businessEmoji)}`, ''),
+  'city.map': (d) => rows(`🗺️ ${d.city}`, d.districts, (x) => `${x.here ? '📍' : '▫️'} ${withEmoji(districtEmoji(x.slug ?? x.name), x.name)} (${x.slug}): ${withListEmojis(String(x.places).split(', ').filter(Boolean), businessEmoji)}`, ''),
   'city.look': (d) => `📍 ${withEmoji(districtEmoji(d.district), d.district)}\n🏪 ${d.places.length ? withListEmojis(d.places, businessEmoji) : 'nothing'}\n👥 ${d.people.length ? d.people.map((p: any) => `${withEmoji(npcEmoji(p.name), p.name)}${p.title ? ` (${p.title})` : ''}`).join(', ') : 'nobody'}`,
   'city.travel': (d) => `🚶 You arrived at ${withEmoji(districtEmoji(d.district), d.district)}`,
   'shop.list': (d) => rows('🛒 For sale here', d.goods, (g) => `${withEmoji(itemEmoji(g.key ?? g.name), g.name)} (${g.key}) · 💵 ${g.price} · ${g.stock} left · ${withEmoji(businessEmoji(g.shop), g.shop)}`, '🛒 No shop here. Try ?map'),

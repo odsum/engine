@@ -13,12 +13,12 @@ export type Message = {
   messageId: string; // unique per message; a redelivered message keeps it
   text: string;
 };
-export type Reply = { text: string; private: boolean } | null;
+export type Reply = { text: string; private: boolean; action: string; ok: boolean } | null;
 
 // Replies with personal data should go to the player, not the whole room.
 const PRIVATE = new Set(['profile.get', 'inventory.list', 'police.cases', 'police.investigate', 'crew.info', 'help.get', 'gear.list', 'street.deal', 'stash.list', 'stash.put', 'stash.take', 'bank.deposit', 'bank.withdraw']);
 
-async function join(pool: pg.Pool, worldId: string, m: Message, name: string): Promise<string> {
+async function join(pool: pg.Pool, worldId: string, m: Message, name: string, cityId: string | null): Promise<string> {
   if (!/^[A-Za-z][A-Za-z0-9 _-]{1,19}$/.test(name)) return '⚠️ Names are 2-20 letters or numbers, starting with a letter';
   return transaction(pool, async (db) => {
     await lockWorld(db, worldId);
@@ -32,23 +32,28 @@ async function join(pool: pg.Pool, worldId: string, m: Message, name: string): P
     }
     const c = (await db.query(
       `INSERT INTO characters(account_id, world_id, city_id, district_id, name)
-       SELECT $1, $2, d.city_id, d.id, $3 FROM districts d WHERE d.world_id=$2 AND d.slug='market' RETURNING *`, [account, worldId, name])).rows[0];
+       SELECT $1, $2, d.city_id, d.id, $3 FROM districts d WHERE d.world_id=$2 AND d.slug='market' AND ($4::uuid IS NULL OR d.city_id=$4)
+       LIMIT 1 RETURNING *`, [account, worldId, name, cityId])).rows[0];
     const config = { ...DEFAULTS, ...(await db.query('SELECT config FROM worlds WHERE id=$1', [worldId])).rows[0].config };
     const w: World = { db, config, rng: Math.random, requestId: null as any };
     await transfer(w, worldId, 'starting.cash', system('starting_cash'), wallet(c.id), config.startingCash);
     await db.query(`INSERT INTO audit_logs(account_id, character_id, world_id, action) VALUES ($1,$2,$3,'character.created')`, [account, c.id, worldId]);
     await db.query(`INSERT INTO game_events(world_id, city_id, actor_character_id, event_type, visibility, payload)
       VALUES ($1,$2,$3,'character.created','public',$4)`, [worldId, c.city_id, c.id, { text: `🆕 ${name} arrived in town` }]);
-    return `👋 Welcome to Port Vale, ${name}! You have ${config.startingCash}. Try ?look, ?hustle, ?jobs or ?help`;
+    const city = (await db.query('SELECT name FROM cities WHERE id=$1', [c.city_id])).rows[0].name;
+    return `👋 Welcome to ${city}, ${name}! You have ${config.startingCash}. Try ?look, ?hustle, ?jobs or ?help`;
   });
 }
 
-export async function handleMessage(pool: pg.Pool, worldId: string, m: Message, options: Options = {}): Promise<Reply> {
+export async function handleMessage(pool: pg.Pool, worldId: string, m: Message, options: Options & { cityId?: string } = {}): Promise<Reply> {
   if (!m.text.trim().startsWith('?')) return null; // ordinary chatter
   const joining = /^\?join(?:\s+(.*))?$/i.exec(m.text.trim());
-  if (joining) return { text: await join(pool, worldId, m, (joining[1] ?? '').trim()), private: false };
+  if (joining) {
+    const text = await join(pool, worldId, m, (joining[1] ?? '').trim(), options.cityId ?? null);
+    return { text, private: false, action: 'player.join', ok: text.startsWith('👋') };
+  }
   const who = (await pool.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=$2', [m.provider, m.userId])).rows[0];
-  if (!who) return { text: '👤 No character yet. ?join <name>', private: false };
+  if (!who) return { text: '👤 No character yet. ?join <name>', private: false, action: 'player.join', ok: false };
   const result = await execute(pool, { accountId: who.account_id, worldId, input: m.text, requestId: stableId(m.provider, m.messageId) }, options);
-  return { text: toText(result), private: result.success && PRIVATE.has(result.action) };
+  return { text: toText(result), private: result.success && PRIVATE.has(result.action), action: result.action ?? 'help.unknown', ok: result.success };
 }

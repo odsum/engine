@@ -12,6 +12,28 @@ Needs Node 22.6+ and PostgreSQL 15+. Set PGHOST, PGUSER, PGPASSWORD as usual.
 
 Then type lines like `sam: ?join Sam`, `sam: ?look`, `sam: ?help`. Use different names to play several people.
 
+## Run the server for chat clients (DayzView)
+    createdb city
+    npm run serve
+
+It listens on 127.0.0.1:8787 (change with HOST and PORT). Put it behind an HTTPS reverse proxy so players can reach it.
+All rooms share one world. Each room is a city, registered by the first player who enters it.
+
+| Request | Body | Returns |
+| --- | --- | --- |
+| `POST /v1/players` | `{"username"}` | `{"token"}`; 409 if the name is claimed |
+| `POST /v1/rooms/<room>/enter` | `{"city"?}` | `{"city","registered","joined","cursor"}` |
+| `POST /v1/rooms/<room>/commands` | `{"messageId","text"}` | `{"reply":{"text","private","action","ok"}}` |
+| `GET /v1/rooms/<room>/events?after=<cursor>` | | `{"events":[{"id","type","text"}],"cursor"}` |
+| `POST /v1/rooms/<room>/leave` | `{}` | `{"ok":true}` |
+
+Room requests need `Authorization: Bearer <player token>`. A player is in one room at a time (409 `playing elsewhere`);
+the hold lapses 90 seconds after their client goes quiet. It is kept in memory, so run one server process.
+
+The server cannot check who owns a StumbleChat name: the first client to claim it keeps it.
+To release a name: `DELETE FROM player_tokens WHERE username='name';`
+There is no limit yet on new players or new rooms, so add one at the reverse proxy before opening it widely.
+
 ## First game
 ?hustle · ?accept <number> · ?buy coffee 3 · ?go downtown · ?deliver <number>
 

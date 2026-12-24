@@ -15,8 +15,11 @@ async function insert(db: Db, table: string, row: Record<string, unknown>) {
     Object.values(row));
 }
 
-export async function seed(pool: pg.Pool, worldSlug = 'main'): Promise<string> {
-  const world = stableId('world', worldSlug), city = stableId(world, C.CITY.slug);
+// A world can hold several cities. Items and jobs are shared; places, people and missions belong to one city.
+export async function seed(pool: pg.Pool, worldSlug = 'main', citySlug = C.CITY.slug, cityName = C.CITY.name): Promise<string> {
+  const world = stableId('world', worldSlug), city = stableId(world, citySlug);
+  const first = citySlug === C.CITY.slug; // the default city keeps its original IDs
+  const scope = first ? world : city;
   const district = (s: string) => stableId(city, 'district', s);
   const business = (s: string) => stableId(city, 'business', s);
   const item = (s: string) => stableId(world, 'item', s);
@@ -25,7 +28,7 @@ export async function seed(pool: pg.Pool, worldSlug = 'main'): Promise<string> {
 
   await transaction(pool, async (db) => {
     await insert(db, 'worlds', { id: world, slug: worldSlug, name: worldSlug });
-    await insert(db, 'cities', { id: city, world_id: world, slug: C.CITY.slug, name: C.CITY.name });
+    await insert(db, 'cities', { id: city, world_id: world, slug: citySlug, name: cityName });
     for (const d of C.DISTRICTS)
       await insert(db, 'districts', { id: district(d.slug), world_id: world, city_id: city, slug: d.slug, name: d.name, security_rating: d.security });
     for (const i of C.ITEMS)
@@ -40,12 +43,12 @@ export async function seed(pool: pg.Pool, worldSlug = 'main'): Promise<string> {
     for (const j of C.JOBS)
       await insert(db, 'job_definitions', { id: job(j.key), world_id: world, job_key: j.key, title: j.title, career_type: j.type, base_pay_minor: j.pay, min_level: j.level });
     for (const m of C.MISSIONS)
-      await insert(db, 'hustle_templates', { id: stableId(world, 'mission', m.key), world_id: world, template_key: m.key, title_template: m.title,
+      await insert(db, 'hustle_templates', { id: stableId(scope, 'mission', m.key), world_id: world, template_key: first ? m.key : `${m.key}@${citySlug}`, title_template: m.title,
         description_template: `${m.boss} needs ${m.quantity} ${m.item}`, mission_type: 'buy_deliver', item_id: item(m.item),
         min_quantity: m.quantity, max_quantity: m.quantity, base_reward_minor: m.reward, xp_reward: m.xp, reputation_reward: m.rep,
         recommended_level: m.level, time_limit_seconds: m.minutes * 60, config: { boss: m.boss, to: business(m.to), heat: m.heat } });
     for (const n of C.NPCS) {
-      const account = stableId(world, 'npc-account', n.name), character = stableId(world, 'npc', n.name);
+      const account = stableId(scope, 'npc-account', n.name), character = stableId(scope, 'npc', n.name);
       await insert(db, 'player_accounts', { id: account, global_player_code: `NPC${account.slice(0, 8)}${account.slice(-8)}`, is_npc: true });
       await insert(db, 'characters', { id: character, account_id: account, world_id: world, city_id: city, district_id: district(n.district), name: n.name, level: n.level });
       if (n.job) await insert(db, 'employment_records', { id: stableId(character, 'job'), character_id: character, job_id: job(n.job) });
