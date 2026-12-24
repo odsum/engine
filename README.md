@@ -108,3 +108,45 @@ Test the presentation helper without a database:
 ```sh
 node --experimental-strip-types --test test/presentation.test.ts
 ```
+
+## Trusted native StumbleChat room bot (DAYZVIEW 0.17.0)
+Deploy the engine before updating the extension. Bot access is disabled unless a room is explicitly configured.
+No SQL migration is required. Use a high-entropy secret per room and keep it outside version control:
+
+```bash
+BOT_KEY="$(openssl rand -hex 32)"
+printf '%s\n' "$BOT_KEY"  # copy securely into the dedicated extension's Room bot settings
+export BOT_ROOM_KEYS="$(printf '{"port-vale":"%s"}' "$BOT_KEY")"
+npm run serve
+```
+
+Replace `port-vale` with the exact lowercase StumbleChat room slug. For systemd or Docker, inject the same
+JSON environment variable via your secret configuration and keep it out of logs. Use HTTPS in production.
+Each bot endpoint requires the configured room's Bearer key and a unique browser instance ID:
+
+| POST /v1/rooms/:room/bot/… | JSON body |
+| --- | --- |
+| start | instance |
+| command | instance, username, text (canonical ?prefix), messageId |
+| events | instance, after (cursor), online (username array, max 100) |
+| stop | instance |
+
+The API checks room scope, registered-format account names, recognized command verbs, and an active
+90-second single-instance lease; it limits requests to 60/minute and commands to 12 per rolling minute,
+with four seconds between commands for one username. The bot is a trusted adapter that observes platform
+identities, not an independently verified StumbleChat login. Never give its key to players. Usernames that
+first play through the bot are reserved against ordinary first-claim tokens; existing direct player tokens
+continue working. A bot-first account needs verified account linking or administrator migration before
+direct extension play; the pre-existing direct first-claim authentication weakness is not solved by this relay.
+
+The existing per-player routes and game logic remain unchanged. Bot commands use the same world and account
+identities; public news is read once per room feed, and private events include only authorized online
+recipients. Offline/overflow news is best effort. Command idempotency remains engine-backed where supported;
+the browser uses an observed message ID when available and otherwise a generated ID plus rate limiting.
+Run one engine process (presence and bot lease are in-memory); a restart clears leases.
+
+Run the offline HTTP and event visibility tests:
+```bash
+node --experimental-strip-types --test test/bot-api.test.ts test/presentation.test.ts
+```
+Run `npm test` with a running PostgreSQL instance for the full game integration suite.

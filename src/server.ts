@@ -2,16 +2,17 @@
 // A room is a city, registered once by the first player to enter it. Players keep one character across cities,
 // and play in one room at a time.
 import { createServer, type IncomingMessage, type Server } from 'node:http';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { migrate } from './migrate.ts';
 import { seed, stableId } from './seed.ts';
 import { tick } from './tick.ts';
 import { handleMessage } from './chat.ts';
-import { feed } from './events.ts';
+import { feed, botFeed } from './events.ts';
 import { transaction } from './db.ts';
 import { lockWorld } from './engine.ts';
+import { COMMANDS } from './commands.ts';
 
 const PROVIDER = 'stumblechat', WORLD = 'stumblechat';
 const ROOM = /^[a-z0-9_.-]{1,64}$/;
@@ -46,7 +47,10 @@ const field = (b: Record<string, unknown>, name: string, max: number): string =>
   return v.trim();
 };
 
-export function createApp(pool: pg.Pool) {
+export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
+  // Separate, room-scoped credentials; never use player tokens as relay credentials.
+  const relays = new Map<string, { id: string; at: number; last: number; count: number; commandTimes: number[]; users: Map<string, number> }>();
+  const words = new Set(['join', ...COMMANDS.flatMap(c => c.aliases.map(a => a.split(' ')[0]))]);
   const worldId = stableId('world', WORLD);
   const presence = new Map<string, { room: string; at: number }>(); // username -> where they are playing
 
@@ -125,10 +129,71 @@ export function createApp(pool: pg.Pool) {
     return city;
   }
 
+  async function relay(req: IncomingMessage, room: string, action: string) {
+    const key = Object.hasOwn(botKeys, room) ? botKeys[room] : undefined;
+    const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    if (typeof key !== 'string' || key.length < 32 || !token ||
+        !timingSafeEqual(Buffer.from(sha(key)), Buffer.from(sha(token)))) throw new HttpError(401, 'invalid room bot key');
+    if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
+    const b = await body(req), id = field(b, 'instance', 100);
+    const now = Date.now();
+    let lease = relays.get(room);
+    if (lease && now - lease.at < LEASE_MS && lease.id !== id) throw new HttpError(409, 'another bot is active');
+    if (action === 'stop') {
+      if (lease?.id === id) relays.delete(room);
+      return { ok: true };
+    }
+    if (!lease || lease.id !== id || now - lease.at >= LEASE_MS) {
+      if (action !== 'start') throw new HttpError(409, 'start bot first');
+      lease = { id, at: now, last: now, count: 0, commandTimes: [], users: new Map() };
+      relays.set(room, lease);
+    }
+    lease.at = now;
+    if (now - lease.last >= 60_000) { lease.last = now; lease.count = 0; }
+    if (++lease.count > 60) throw new HttpError(429, 'bot rate limit');
+    let city = await roomCity(room);
+    if (action === 'start') {
+      if (!city) { await register(room, room); city = await roomCity(room); }
+      const cursor = (await pool.query('SELECT COALESCE(max(id),0) AS n FROM game_events WHERE world_id=$1', [worldId])).rows[0].n;
+      return { cursor: Number(cursor), city: city!.name };
+    }
+    if (!city) throw new HttpError(409, 'start bot first');
+    if (action === 'events') {
+      if (!Number.isSafeInteger(b.after) || Number(b.after) < 0 || !Array.isArray(b.online) || b.online.length > 100)
+        throw new HttpError(400, 'bad event request');
+      const online = b.online.filter((u): u is string => typeof u === 'string' && USER.test(u) && u !== 'guest');
+      return botFeed(pool, worldId, city.city_id, PROVIDER, Number(b.after), online);
+    }
+    const user = field(b, 'username', 32).toLowerCase();
+    const text = field(b, 'text', 200), messageId = field(b, 'messageId', 100);
+    if (!USER.test(user) || user === 'guest' || !words.has(/^\?([a-z]+)(?:\s|$)/i.exec(text)?.[1].toLowerCase() ?? ''))
+      throw new HttpError(400, 'invalid bot command or account');
+    lease.commandTimes = lease.commandTimes.filter(t => now - t < 60_000);
+    for (const [u,t] of lease.users) if (now - t >= 4000) lease.users.delete(u);
+    if (lease.commandTimes.length >= 12 || lease.users.has(user)) throw new HttpError(429, 'slow down');
+    lease.commandTimes.push(now);
+    lease.users.set(user, now);
+    // Reserve bot-created usernames so an unauthenticated /players claim cannot take them.
+    // Existing directly claimed players keep their token; bot relay is a trusted room operator.
+    await pool.query('INSERT INTO player_tokens(provider, username, token_hash) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+      [PROVIDER, user, sha(randomBytes(32).toString('base64url'))]);
+    if (live(user)?.room !== room) await enter(user, room, {});
+    const seat = await here(user, room);
+    return { reply: await handleMessage(pool, worldId, {
+      provider: PROVIDER, userId: user, messageId: stableId('relay', room, user, messageId), text,
+    }, { cityId: seat.city_id }) };
+  }
+
   async function route(req: IncomingMessage): Promise<object> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/v1/health') return { ok: true };
     if (req.method === 'POST' && url.pathname === '/v1/players') return claim(req);
+    const bot = /^\/v1\/rooms\/([^/]+)\/bot\/(start|command|events|stop)$/.exec(url.pathname);
+    if (bot) {
+      const room = decodeURIComponent(bot[1]).toLowerCase();
+      if (!ROOM.test(room)) throw new HttpError(400, 'bad room');
+      return relay(req, room, bot[2]);
+    }
     const m = /^\/v1\/rooms\/([^/]+)\/(enter|commands|events|leave)$/.exec(url.pathname);
     if (!m) throw new HttpError(404, 'not found');
     const user = await userOf(req);
@@ -170,7 +235,7 @@ export function createApp(pool: pg.Pool) {
 
   // Heartbeat: the world moves while anyone is playing.
   const beat = async () => {
-    if ([...presence.keys()].some(live)) await tick(pool, worldId).catch(console.error);
+    if ([...presence.keys()].some(live) || [...relays.values()].some(r => Date.now() - r.at < LEASE_MS)) await tick(pool, worldId).catch(console.error);
   };
   return { server, beat };
 }
@@ -178,7 +243,7 @@ export function createApp(pool: pg.Pool) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const pool = new pg.Pool({ database: process.env.PGDATABASE ?? 'city' });
   await migrate(pool);
-  const { server, beat } = createApp(pool);
+  const { server, beat } = createApp(pool, JSON.parse(process.env.BOT_ROOM_KEYS ?? '{}'));
   setInterval(() => void beat(), 30_000);
   const port = Number(process.env.PORT ?? 8787), host = process.env.HOST ?? '127.0.0.1';
   server.listen(port, host, () => console.log(`Engine listening on http://${host}:${port}`));

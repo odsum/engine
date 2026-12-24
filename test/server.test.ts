@@ -14,7 +14,7 @@ before(async () => {
   await admin.query(`CREATE DATABASE ${name}`);
   pool = new pg.Pool({ database: name });
   await migrate(pool);
-  app = createApp(pool);
+  app = createApp(pool, { botville: 'b'.repeat(32) });
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 });
@@ -63,4 +63,27 @@ test('a room registers once, a player is the same in every city and plays one ro
   assert.ok((await news('bravo', sam, bravo.cursor)).events.some((e: any) => /Sam was hired/.test(e.text)));
   assert.ok(!(await news('alpha', kim, first.cursor)).events.some((e: any) => /hired/.test(e.text)));
   await app.beat();
+});
+
+test('bot-only players join the shared world, reserve their account and receive scoped news', async () => {
+  const token='b'.repeat(32), instance='integration-bot';
+  const bot=(action:string, payload:object={})=>call('/v1/rooms/botville/bot/'+action,token,{instance,...payload});
+  const start=await bot('start');
+  assert.equal(start.status,200);
+  const joined=await bot('command',{username:'bot_alice',text:'?join Bot Alice',messageId:uuid()});
+  assert.equal(joined.body.reply.ok,true);
+  assert.match(joined.body.reply.text,/Welcome to botville/);
+  assert.equal((await call('/v1/players','',{username:'bot_alice'})).status,409);
+  const bob=await bot('command',{username:'bot_bob',text:'?join Bot Bob',messageId:uuid()});
+  assert.equal(bob.body.reply.ok,true);
+  await pool.query(`INSERT INTO game_events(world_id,city_id,actor_character_id,event_type,visibility,payload)
+    SELECT c.world_id,c.city_id,c.id,'test.private','character_private','{"text":"Private to Alice"}'::jsonb
+    FROM characters c JOIN platform_identities p ON p.account_id=c.account_id
+    WHERE p.provider='stumblechat' AND p.provider_user_id='bot_alice'`);
+  const result=await bot('events',{after:start.body.cursor,online:['bot_alice','bot_bob']});
+  assert.ok(result.body.events.some((e:any)=>e.room && /Bot Alice arrived/.test(e.text)));
+  const personal=result.body.events.find((e:any)=>e.type==='test.private');
+  assert.deepEqual(personal.to,['bot_alice']);
+  assert.equal(personal.room,false);
+  assert.equal((await bot('stop')).status,200);
 });
