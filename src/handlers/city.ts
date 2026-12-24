@@ -33,30 +33,30 @@ export async function map(ctx: Ctx) {
 
 export async function look(ctx: Ctx) {
   const c = ctx.character;
-  const district = await one(ctx.db, 'SELECT name FROM districts WHERE id=$1', [c.district_id]);
+  const district = await one(ctx.db, 'SELECT name, slug FROM districts WHERE id=$1', [c.district_id]);
   const places = await all(ctx.db, 'SELECT name FROM businesses WHERE district_id=$1 ORDER BY name', [c.district_id]);
   const people = await all(ctx.db,
     `SELECT c.name, a.is_npc, j.title FROM characters c JOIN player_accounts a ON a.id=c.account_id
      LEFT JOIN employment_records e ON e.character_id=c.id AND e.status='active'
      LEFT JOIN job_definitions j ON j.id=e.job_id
      WHERE c.district_id=$1 AND c.id<>$2 AND c.status='active' ORDER BY a.is_npc, c.name LIMIT 20`, [c.district_id, c.id]);
-  return { district: district.name, places: places.map((p) => p.name), people };
+  return { district: district.name, districtSlug: district.slug, places: places.map((p) => p.name), people };
 }
 
 export async function travel(ctx: Ctx, p: Params) {
   const c = ctx.character;
-  const d = await one(ctx.db, `SELECT id, name FROM districts WHERE city_id=$1 AND (lower(slug)=lower($2) OR lower(name)=lower($2))`,
+  const d = await one(ctx.db, `SELECT id, name, slug FROM districts WHERE city_id=$1 AND (lower(slug)=lower($2) OR lower(name)=lower($2))`,
     [c.city_id, p.district]);
   if (!d) throw new GameError('UNKNOWN_PLACE');
   if (d.id === c.district_id) throw new GameError('ALREADY_THERE');
   await ctx.db.query('UPDATE characters SET district_id=$2, updated_at=now() WHERE id=$1', [c.id, d.id]);
   await emit(ctx, c, 'character.travelled', `🚶 You arrived at ${d.name}`);
-  return { district: d.name };
+  return { district: d.name, districtSlug: d.slug };
 }
 
 export async function shop(ctx: Ctx) {
   return { goods: await all(ctx.db,
-    `SELECT b.name AS shop, i.item_key AS key, i.name, bi.unit_price_minor AS price, bi.quantity AS stock
+    `SELECT b.name AS shop, b.business_key AS "shopKey", i.item_key AS key, i.name, bi.unit_price_minor AS price, bi.quantity AS stock
      FROM businesses b JOIN business_inventory bi ON bi.business_id=b.id JOIN items i ON i.id=bi.item_id
      WHERE b.district_id=$1 AND b.status='open' AND bi.unit_price_minor>0 ORDER BY b.name, i.name`,
     [ctx.character.district_id]) };
@@ -64,7 +64,7 @@ export async function shop(ctx: Ctx) {
 
 async function offer(ctx: Ctx, key: string) {
   const o = await one(ctx.db,
-    `SELECT b.id AS business_id, i.id AS item_id, i.name, bi.unit_price_minor AS price, bi.quantity AS stock
+    `SELECT b.id AS business_id, b.business_key AS "shopKey", i.id AS item_id, i.item_key AS key, i.name, bi.unit_price_minor AS price, bi.quantity AS stock
      FROM businesses b JOIN business_inventory bi ON bi.business_id=b.id JOIN items i ON i.id=bi.item_id
      WHERE b.district_id=$1 AND b.status='open' AND bi.unit_price_minor>0 AND (i.item_key=lower($2) OR lower(i.name)=lower($2))
      ORDER BY (bi.quantity>0) DESC, bi.unit_price_minor LIMIT 1`, [ctx.character.district_id, key]);
@@ -87,7 +87,7 @@ export async function buy(ctx: Ctx, p: Params) {
   await ctx.db.query('UPDATE business_inventory SET quantity=quantity-$3 WHERE business_id=$1 AND item_id=$2',
     [o.business_id, o.item_id, quantity]);
   await addItem(ctx, c.id, o.item_id, quantity);
-  return { item: o.name, quantity, cost };
+  return { item: o.name, key: o.key, shopKey: o.shopKey, quantity, cost };
 }
 
 export async function sell(ctx: Ctx, p: Params) {
@@ -101,7 +101,7 @@ export async function sell(ctx: Ctx, p: Params) {
   await ctx.db.query('UPDATE business_inventory SET quantity=quantity+$3 WHERE business_id=$1 AND item_id=$2',
     [o.business_id, o.item_id, quantity]);
   await transfer(ctx, c.world_id, 'shop.sell', { kind: 'business', key: o.business_id }, wallet(c.id), paid);
-  return { item: o.name, quantity, paid };
+  return { item: o.name, key: o.key, shopKey: o.shopKey, quantity, paid };
 }
 
 export async function use(ctx: Ctx, p: Params) {

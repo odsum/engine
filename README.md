@@ -99,3 +99,12 @@ Fights currently use the best weapon carried. They will use the equipped one, so
 ?steal can currently take any item a shop sells.
 
 Out of scope for now: player-to-player trade and gifting of these items, addiction mechanics and production of any kind.
+## Optional presentation metadata for Dayzview 0.16.1
+
+The existing command reply remains `{text, private, action, ok}`. Successful replies may also contain `visual` with a district slug/display name, stable art references (`{kind,key}`), and the live price/stock rows for `shop.list`. The server supplies identifiers, not image URLs. Clients can ignore `visual`; no database migration is needed. Quoted NPC nicknames also accept their quote-stripped text-command spelling, with an exact name match taking priority.
+
+Test the presentation helper without a database:
+
+```sh
+node --experimental-strip-types --test test/presentation.test.ts
+```

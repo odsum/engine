@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { transaction } from './db.ts';
 import { execute, lockWorld, type Options } from './engine.ts';
 import { toText } from './format.ts';
+import { presentation, type Visual } from './presentation.ts';
 import { stableId } from './seed.ts';
 import { transfer, system, wallet, type World } from './core.ts';
 import { DEFAULTS } from './config.ts';
@@ -13,7 +14,7 @@ export type Message = {
   messageId: string; // unique per message; a redelivered message keeps it
   text: string;
 };
-export type Reply = { text: string; private: boolean; action: string; ok: boolean } | null;
+export type Reply = { text: string; private: boolean; action: string; ok: boolean; visual?: Visual } | null;
 
 // Replies with personal data should go to the player, not the whole room.
 const PRIVATE = new Set(['profile.get', 'inventory.list', 'police.cases', 'police.investigate', 'crew.info', 'help.get', 'gear.list', 'street.deal', 'stash.list', 'stash.put', 'stash.take', 'bank.deposit', 'bank.withdraw']);
@@ -55,5 +56,5 @@ export async function handleMessage(pool: pg.Pool, worldId: string, m: Message, 
   const who = (await pool.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=$2', [m.provider, m.userId])).rows[0];
   if (!who) return { text: '👤 No character yet. ?join <name>', private: false, action: 'player.join', ok: false };
   const result = await execute(pool, { accountId: who.account_id, worldId, input: m.text, requestId: stableId(m.provider, m.messageId) }, options);
-  return { text: toText(result), private: result.success && PRIVATE.has(result.action), action: result.action ?? 'help.unknown', ok: result.success };
+  return { text: toText(result), private: result.success && PRIVATE.has(result.action), action: result.action ?? 'help.unknown', ok: result.success, visual: presentation(result) };
 }

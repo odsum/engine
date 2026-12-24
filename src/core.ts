@@ -114,7 +114,8 @@ export async function addHeat(w: World, c: { id: string; name: string; world_id:
 export async function findHere(ctx: Ctx, name: string): Promise<Character & { is_npc: boolean }> {
   const t = await one(ctx.db,
     `SELECT c.*, a.is_npc FROM characters c JOIN player_accounts a ON a.id=c.account_id
-     WHERE c.world_id=$1 AND c.district_id=$2 AND lower(c.name)=lower($3) AND c.status='active'`,
+     WHERE c.world_id=$1 AND c.district_id=$2 AND (lower(c.name)=lower($3) OR (a.is_npc AND lower(replace(c.name, '"', ''))=lower($3))) AND c.status='active'
+     ORDER BY (lower(c.name)=lower($3)) DESC, c.id LIMIT 1`,
     [ctx.character.world_id, ctx.character.district_id, name]);
   if (!t) throw new GameError('TARGET_NOT_HERE');
   if (t.id === ctx.character.id) throw new GameError('INVALID_ARGUMENT', { reason: 'that is you' });
