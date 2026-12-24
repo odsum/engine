@@ -3,7 +3,8 @@
 // and play in one room at a time.
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
 import pg from 'pg';
 import { migrate } from './migrate.ts';
 import { seed, stableId } from './seed.ts';
@@ -14,6 +15,7 @@ import { transaction } from './db.ts';
 import { lockWorld } from './engine.ts';
 import { COMMANDS } from './commands.ts';
 import { dashboardSnapshot } from './dashboard.ts';
+import { normalizeBotKeys } from './bot-keys.ts';
 import { canUsePublicTransport, relayReply } from './relay-policy.ts';
 
 const PROVIDER = 'stumblechat', WORLD = 'stumblechat';
@@ -49,7 +51,8 @@ const field = (b: Record<string, unknown>, name: string, max: number): string =>
   return v.trim();
 };
 
-export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
+export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string> = {}) {
+  const botKeys=normalizeBotKeys(providedBotKeys);
   // Separate, room-scoped credentials; never use player tokens as relay credentials.
   const relays = new Map<string, { id: string; operator: string; at: number; last: number; count: number; commandTimes: number[]; users: Map<string, number> }>();
   const dashboardCalls=new Map<string,number[]>();
@@ -140,6 +143,21 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
     return city;
   }
 
+  async function readDashboard(room:string){
+    const t=Date.now(), hits=(dashboardCalls.get(room)??[]).filter(n=>t-n<60000);
+    if(hits.length>=20)throw new HttpError(429,'dashboard refresh limit');
+    hits.push(t);dashboardCalls.set(room,hits);
+    const city=await roomCity(room);
+    const lease=relays.get(room);
+    const hosting=!!lease && Date.now()-lease.at<LEASE_MS;
+    const relay={active:hosting,operator:hosting?lease!.operator:null,lastSeenAt:hosting?lease!.at:null,
+      commandsLastMinute:hosting?lease!.commandTimes.filter(t=>Date.now()-t<60000).length:0};
+    if(!city)return {registered:false,room,relay};
+    const active=new Set([...presence.keys()].filter(u=>live(u)?.room===room));
+    return {registered:true,room,relay,...await dashboardSnapshot(pool,{worldId,cityId:city.city_id,provider:PROVIDER,
+      active,operators:activeOperators()})};
+  }
+
   async function relay(req: IncomingMessage, room: string, action: string) {
     const key = Object.hasOwn(botKeys, room) ? botKeys[room] : undefined;
     const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
@@ -151,23 +169,22 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
       if(req.method!=='GET'&&req.method!=='POST')throw new HttpError(405,'method not allowed');
       // Use the same authenticated POST transport as the live relay, while keeping GET compatibility.
       if(req.method==='POST')await body(req);
-      const t=Date.now(), hits=(dashboardCalls.get(room)??[]).filter(n=>t-n<60000);
-      if(hits.length>=20)throw new HttpError(429,'dashboard refresh limit');
-      hits.push(t);dashboardCalls.set(room,hits);
-      const city=await roomCity(room);
-      const lease=relays.get(room);
-      const hosting=!!lease && Date.now()-lease.at<LEASE_MS;
-      const relay={active:hosting,operator:hosting?lease!.operator:null,lastSeenAt:hosting?lease!.at:null,
-        commandsLastMinute:hosting?lease!.commandTimes.filter(t=>Date.now()-t<60000).length:0};
-      if(!city)return {registered:false,room,relay};
-      const active=new Set([...presence.keys()].filter(u=>live(u)?.room===room));
-      return {registered:true,room,relay,...await dashboardSnapshot(pool,{worldId,cityId:city.city_id,provider:PROVIDER,
-        active,operators:activeOperators()})};
+      return readDashboard(room);
+    }
+    if(action==='authenticate'){
+      if(req.method!=='POST')throw new HttpError(405,'method not allowed');
+      await body(req);
+      return {authenticated:true,room};
     }
     if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
     const b = await body(req), id = field(b, 'instance', 100);
     const now = Date.now();
     let lease = relays.get(room);
+    // Live dashboards use the already-established relay session. No event cursor, PMs or lease mutations.
+    if(action==='events'&&b.dashboardOnly===true){
+      if(!lease||lease.id!==id||now-lease.at>=LEASE_MS)throw new HttpError(409,'start bot first');
+      return readDashboard(room);
+    }
     if (lease && now - lease.at < LEASE_MS && lease.id !== id) throw new HttpError(409, 'another bot is active');
     if (action === 'stop') {
       if (lease?.id === id) relays.delete(room);
@@ -242,7 +259,7 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/v1/health') return { ok: true };
     if (req.method === 'POST' && url.pathname === '/v1/players') return claim(req);
-    const bot = /^\/v1\/rooms\/([^/]+)\/bot\/(start|command|events|stop|dashboard)$/.exec(url.pathname);
+    const bot = /^\/v1\/rooms\/([^/]+)\/bot\/(start|command|events|stop|dashboard|authenticate)$/.exec(url.pathname);
     if (bot) {
       const room = decodeURIComponent(bot[1]).toLowerCase();
       if (!ROOM.test(room)) throw new HttpError(400, 'bad room');
@@ -296,9 +313,14 @@ export function createApp(pool: pg.Pool, botKeys: Record<string, string> = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // npm run serve must honor the project's .env even when the invoking shell has no exported keys.
+  const envFile=fileURLToPath(new URL('../.env',import.meta.url));
+  if(existsSync(envFile))process.loadEnvFile(envFile);
+  const botKeys=normalizeBotKeys(JSON.parse(process.env.BOT_ROOM_KEYS ?? '{}'));
+  console.log('Configured bot rooms: '+(Object.keys(botKeys).join(', ')||'(none)'));
   const pool = new pg.Pool({ database: process.env.PGDATABASE ?? 'city' });
   await migrate(pool);
-  const { server, beat } = createApp(pool, JSON.parse(process.env.BOT_ROOM_KEYS ?? '{}'));
+  const { server, beat } = createApp(pool,botKeys);
   setInterval(() => void beat(), 30_000);
   const port = Number(process.env.PORT ?? 8787), host = process.env.HOST ?? '127.0.0.1';
   server.listen(port, host, () => console.log(`Engine listening on http://${host}:${port}`));

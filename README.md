@@ -109,7 +109,7 @@ Test the presentation helper without a database:
 node --experimental-strip-types --test test/presentation.test.ts
 ```
 
-## Trusted native StumbleChat room bot (DAYZVIEW 0.17.4)
+## Trusted native StumbleChat room bot (DAYZVIEW 0.17.5)
 Deploy the engine before updating the extension. Bot access is disabled unless a room is explicitly configured.
 No SQL migration is required. Use a high-entropy secret per room and keep it outside version control:
 
@@ -217,3 +217,22 @@ authenticated but the dashboard rejects the same room key, verify routing
 and Authorization forwarding at the reverse proxy for the dashboard path.
 The live relay can only be confirmed after a successful authenticated request,
 not by the extension toggle alone.
+
+### Shared authentication and operator sidebar (0.17.5)
+
+The engine loads the project's .env automatically when started directly
+(including npm run serve), without overriding exported variables. At startup
+it reports the configured bot room slugs and never prints the keys. Room
+slugs and full StumbleChat room URLs normalize to lowercase; keys remain
+case-sensitive with surrounding whitespace trimmed. Invalid maps and
+conflicting keys for the same normalized room are rejected at startup.
+
+POST /v1/rooms/:room/bot/authenticate with an empty JSON object verifies the
+same room-key bearer authentication as the bot and dashboard, before DB
+queries. It never starts or renews a lease. POST /v1/rooms/:room/bot/events
+with {instance, dashboardOnly:true} returns the same read-only dashboard
+snapshot through an already-active, matching bot lease. It doesn't consume
+events, request private messages or renew the lease. The standalone
+dashboard remains available before a bot starts; both dashboard methods share
+the 20 refreshes/minute limit. These operations never accept a player token,
+and neither changes the room's key requirement.

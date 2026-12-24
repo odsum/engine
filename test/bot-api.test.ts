@@ -117,6 +117,16 @@ test('dashboard is room-key scoped and returns only public city roster, NPCs and
     assert.equal(start.status,200);
     const res=await post('alpha',key);assert.equal(res.status,200);
     const dashboard=await res.json();
+    const liveDashboard=async(instance:string,token=key)=>fetch(base+'alpha/bot/events',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify({instance,dashboardOnly:true})});
+    assert.equal((await liveDashboard('one','wrong')).status,401);
+    assert.equal((await liveDashboard('different')).status,409);
+    await new Promise(r=>setTimeout(r,10));
+    const throughRelay=await liveDashboard('one');
+    assert.equal(throughRelay.status,200);
+    const viaRelay=await throughRelay.json();
+    assert.equal(viaRelay.relay.lastSeenAt,dashboard.relay.lastSeenAt); // view does not renew the lease
+    assert.deepEqual(viaRelay.stats,dashboard.stats);
+    assert.equal(viaRelay.events,undefined);
     assert.equal(dashboard.relay.operator,'host1');
     assert.deepEqual(dashboard.players,[{name:'Player One',active:false}]);
     assert.deepEqual(dashboard.npcs,[{name:'Shopkeeper',district:'Market',role:'Merchant',status:'active'}]);
@@ -126,5 +136,20 @@ test('dashboard is room-key scoped and returns only public city roster, NPCs and
     assert.deepEqual(dashboard.publicNews,[{type:'news',text:'Market opened',at:'2026-12-24T10:00:00Z'}]);
     assert.doesNotMatch(JSON.stringify(dashboard),/98765|77777|privateField|Host Avatar|player1|secret/);
     assert.ok(!queries.some(q=>/INSERT|UPDATE|DELETE/.test(q)));
+  }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
+});
+
+test('normalized room keys can authenticate without DB access, and remain scoped',async()=>{
+  const key='test-'.repeat(10);
+  const {server}=createApp({query:async()=>{throw new Error('must not query DB');}} as unknown as pg.Pool,{' https://stumblechat.com/room/Alpha ': ' '+key+' '});
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+  const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+  const call=(room:string,token:string)=>fetch(base+'/v1/rooms/'+room+'/bot/authenticate',{method:'POST',headers:{authorization:'Bearer '+token},body:'{}'});
+  try{
+    const accepted=await call('alpha',key);
+    assert.equal(accepted.status,200);
+    assert.deepEqual(await accepted.json(),{authenticated:true,room:'alpha'});
+    assert.equal((await call('alpha',key.toUpperCase())).status,401);
+    assert.equal((await call('beta',key)).status,401);
   }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
 });
