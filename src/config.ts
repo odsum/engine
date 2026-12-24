@@ -11,7 +11,7 @@ export const DEFAULTS = {
   heistBaseChance: 0.35, heistPerCrew: 0.12, heistMaxCrew: 4,
   crewCreateCost: 500,
   substancesEnabled: true, effectSeconds: 900, comedownSeconds: 300, carryLimit: 10, stashLimit: 50,
-  demandPerHour: 10, licenceCost: 300,
+  demandPerHour: 10, licenceCost: 300, growCycleSeconds: 600,
 };
 export type Config = typeof DEFAULTS;
 

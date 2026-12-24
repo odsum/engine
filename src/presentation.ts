@@ -36,7 +36,7 @@ export function presentation(r: Result): Visual | undefined {
     v.subjects = (d.missions ?? []).map((m: any) => find('mission', m.title) ?? find('npc', m.boss)).filter(Boolean);
   } else {
     const action = r.action.split('.')[0];
-    if (['shop', 'item', 'gear', 'stash', 'street'].includes(action)) v.primary = find('item', d.key ?? d.item);
+    if (['shop', 'item', 'gear', 'stash', 'street', 'grow'].includes(action)) v.primary = find('item', d.key ?? d.item);
     if (action === 'job') v.primary = find('job', d.title);
     if (action === 'crime' || action === 'police') v.primary = find('npc', d.target ?? d.suspect) ?? find('item', d.item ?? d.loot);
     if (action === 'heist') v.primary = find('business', d.bank);

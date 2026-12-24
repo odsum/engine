@@ -22,6 +22,7 @@ export const ITEMS = [
   { key: 'vest', name: 'Ballistic Vest', emoji: '🦺', price: 700, meta: { slot: 'armour', defence: 6, level: 4, licence: true } },
   // Fictional substances: game effects only.
   { key: 'bluecaps', name: 'Xanax', emoji: '💊', price: 50, meta: { substance: true } },
+  { key: 'seeds', name: 'Kush Seeds', emoji: '🌱', price: 25, meta: { growSeed: true, illegal: true, level: 2 } },
   { key: 'greenleaf', name: 'Kush', emoji: '🌿', price: 40, meta: { substance: true, illegal: true } },
   { key: 'neon', name: 'Molly', emoji: '🪩', price: 90, meta: { substance: true, illegal: true } },
   { key: 'halo', name: 'Pepsi', emoji: '❄️', price: 160, meta: { substance: true, illegal: true } },
@@ -37,7 +38,7 @@ export const BUSINESSES = [
   { key: 'hardware', name: 'Ironworks Supply', emoji: '🔧', district: 'industrial', sells: ['parts', 'bat', 'jacket'] },
   { key: 'garage', name: "Vince's Chop Shop", emoji: '🏎️', district: 'docks', sells: [] },
   { key: 'pawn', name: 'Diamond Pawn', emoji: '💎', district: 'docks', sells: ['package', 'lockpick', 'knife', 'burner'] },
-  { key: 'backroom', name: 'The Velvet Room', emoji: '🕶️', district: 'industrial', sells: ['greenleaf', 'neon', 'halo', 'meth'] },
+  { key: 'backroom', name: 'The Velvet Room', emoji: '🕶️', district: 'industrial', sells: ['seeds', 'greenleaf', 'neon', 'halo', 'meth'] },
   { key: 'armory', name: 'Continental Armory', emoji: '🎯', district: 'docks', sells: ['pistol', 'shotgun', 'vest'] },
 ];
 

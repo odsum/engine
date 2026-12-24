@@ -28,7 +28,7 @@ export async function apply(ctx: Ctx, p: Params) {
   }
   await audit(ctx, c, 'job.apply', j.id, { job: j.job_key });
   await emit(ctx, c, 'job.hired', `💼 ${c.name} was hired as ${j.title}`, 'public');
-  return { title: j.title };
+  return { title: j.title, career:j.career_type };
 }
 
 export async function quit(ctx: Ctx) {

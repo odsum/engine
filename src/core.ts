@@ -124,3 +124,7 @@ export async function findHere(ctx: Ctx, name: string): Promise<Character & { is
 
 export const isOfficer = async (w: World, characterId: string) =>
   !!(await one(w.db, `SELECT 1 FROM police_officers WHERE character_id=$1 AND status='active'`, [characterId]));
+
+export const isDealer = async (w: World, characterId: string) =>
+  !!(await one(w.db, `SELECT 1 FROM employment_records e JOIN job_definitions j ON j.id=e.job_id
+    WHERE e.character_id=$1 AND e.status='active' AND j.career_type='dealer'`, [characterId]));

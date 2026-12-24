@@ -17,6 +17,7 @@ const withListEmojis = (values: string[], emojiFor: (value: string) => string | 
 
 export const toJson = (r: Result) => JSON.stringify(r);
 const up = (d: any) => (d.levelledUp ? `\n⬆️ You reached level ${d.level}` : '');
+const skillLine=(s:any)=>s.name+' Lv '+s.level+' · '+s.xp+' XP'+(s.nextAt===null?' · Max level':' / '+s.nextAt+' next');
 const rows = (title: string, list: any[], line: (x: any) => string, empty: string) =>
   list.length ? [title, ...list.map(line)].join('\n') : empty;
 
@@ -41,13 +42,18 @@ const OK: Record<string, (d: any) => string> = {
   'gear.upgrade': (d) => `⚙️ ${withEmoji(itemEmoji(d.item), d.item)} got ${d.upgrade} for ${d.cost}`,
   'gear.licence': (d) => `🪪 Licence issued for ${d.cost}`,
   'street.prices': (d) => rows('📈 Street prices (yours first)', d.prices, (x) => `${x.district}: ${withEmoji(itemEmoji(x.item), x.item)} 💵 ${x.price} · wants ${x.demand}`, '📈 No market yet'),
-  'street.deal': (d) => `🤝 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.total}${up(d)}`,
+  'street.deal': (d) => `🤝 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.total}${d.bonus?' · +'+d.bonus+'% skill bonus':''}${d.skill?'\n'+skillLine(d.skill):''}${up(d)}`,
+  'skills.list': (d) => rows('⭐ Career skills',d.skills,skillLine,'No skills'),
+  'grow.list': (d) => [`🌱 Grow plots ${d.plots.length}/${d.capacity} · ${skillLine(d.skill)}`,...(d.enabled?[]:['Production disabled']),...d.plots.map((p:any)=>`#${p.code} ${p.wait?'⏳ '+p.wait+'s':'✅ Ready'} · ${p.city} / ${p.district} · ${p.yield_units}× Kush${p.here?' · here':''}`),...(d.enabled&&!d.plots.length?['Buy seeds at the dealer shop; ?plant 1']:[]), d.enabled?'?harvest <plot> · ?grow abandon <plot>':'?grow abandon <plot>'].join('\n'),
+  'grow.plant': (d) => `🌱 Started ${d.quantity} plot(s): ${d.plots.map((id:number)=>'#'+id).join(', ')} · Ready in ${d.seconds}s · ${d.used}/${d.capacity} slots. ?grow`,
+  'grow.harvest': (d) => `🌿 Harvested ${d.quantity}× ${d.item} from #${d.plot} · +${d.xp} skill XP\n${skillLine(d.skill)} · ?deal greenleaf`,
+  'grow.abandon': (d) => `🗑️ Discarded plot #${d.plot}`,
   'stash.list': (d) => rows('📦 Stash', d.items, (i) => `${withEmoji(itemEmoji(i.name), i.name)} ×${i.quantity}`, '📦 Your stash is empty'),
   'stash.put': (d) => `📦 Stashed ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)}`,
   'stash.take': (d) => `🎒 Took ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)}`,
   'police.search': (d) => d.seized.length ? `👮 Seized from ${d.suspect}: ${d.seized.join(', ')}` : `👮 ${d.suspect} was clean`,
   'job.list': (d) => rows('💼 Jobs (?apply <key>)', d.jobs, (j) => `${j.key}: ${withEmoji(jobEmoji(j.key ?? j.title), j.title)} · 💵 ${j.pay} · level ${j.level}`, 'No jobs'),
-  'job.apply': (d) => `🎉 You are now a ${withEmoji(jobEmoji(d.title), d.title)}. Use ?work`,
+  'job.apply': (d) => `🎉 You are now a ${withEmoji(jobEmoji(d.title), d.title)}. Use ${d.career==='dealer'?'?grow, ?skills or ?deal':'?work'}`,
   'job.quit': (d) => `👋 You quit as ${withEmoji(jobEmoji(d.title), d.title)}`,
   'job.work': (d) => `💼 Shift done · 💵 +${d.pay} · ✨ +${d.xp} XP${up(d)}`,
   'hustle.list': (d) => rows('💼 Hustles', d.missions, (m) => `#${m.code} ${withEmoji(missionEmoji(m.title), m.title)} (${withEmoji(npcEmoji(m.boss), m.boss)}): ${m.quantity}× ${withEmoji(itemEmoji(m.item), m.item)} ➜ ${withEmoji(businessEmoji(m.dropPlace), m.dropPlace)}, ${withEmoji(districtEmoji(m.dropAt), m.dropAt)} · 💵 ${m.reward} · ✨ ${m.xp}${m.status === 'available' ? '' : ' · ⏳ yours'}`, '💼 No hustles right now'),
@@ -94,10 +100,12 @@ const ERRORS: Record<string, string> = {
   NOT_EQUIPMENT: '🗡️ That is not something you can equip', UNKNOWN_UPGRADE: '⚙️ Upgrades: grip, reinforced, lining',
   ALREADY_UPGRADED: '⚙️ Already upgraded', ALREADY_OWNED: '☑️ You already own one', NO_STATION_HERE: '🏛️ Visit the station downtown',
   WANTED: '🚨 Not while you are wanted', SUBSTANCES_OFF: '🚫 Substances are off in this city', DEALERS_ONLY: '🕶️ Dealers only. ?apply dealer',
+  PLOT_LIMIT: '🌱 No free grow slots. Check ?grow', PLOT_NOT_FOUND: '🔍 Grow plot not found', GROW_NOT_READY: '⏳ Plot is not ready',
+  WRONG_GROW_LOCATION: '📍 Return to the plot’s district and city', NO_GROW_HERE: '🌱 Visit the dealer shop in industrial',
   NO_BUYERS: '🤷 Not enough buyers here. Try ?prices', NOT_SELLABLE: '🚫 Shops will not buy that. Dealers use ?deal',
   NO_STASH_HERE: '📦 Your stash is in The Back Room (industrial)', EFFECT_ACTIVE: '🫠 Wait for the last one to wear off',
   TOO_GROGGY: '😵 Too groggy for that right now', HAS_CONTRABAND: '🚫 Get rid of illegal goods first',
-  USE_DEAL: '🕶️ Dealers earn with ?deal', NO_GROUNDS: '⚖️ No grounds to search them',
+  USE_DEAL: '🕶️ Dealers earn with ?deal or ?grow', NO_GROUNDS: '⚖️ No grounds to search them',
   PLAYER_NOT_FOUND: '🔍 No such player', NO_INVITE: '✉️ No invite from that crew', INTERNAL_ERROR: '🛠️ Something went wrong',
 };
 

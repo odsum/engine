@@ -52,6 +52,17 @@ test('seeding and ticking twice changes nothing', async () => {
   assert.equal(first.m, 12);
 });
 
+test('grower migration backfills existing city seed stock using stable IDs', async () => {
+  await q(`DELETE FROM business_inventory WHERE item_id IN (SELECT id FROM items WHERE item_key='seeds')`);
+  await q(`DELETE FROM items WHERE item_key='seeds'`);
+  await pool.query(readFileSync(new URL('../db/006_grower_skills.sql',import.meta.url),'utf8'));
+  const item=(await q(`SELECT id FROM items WHERE world_id=$1 AND item_key='seeds'`,[world]))[0];
+  assert.equal(item.id,stableId(world,'item','seeds'));
+  assert.equal((await q('SELECT quantity FROM business_inventory WHERE item_id=$1',[item.id]))[0].quantity,20);
+  await seed(pool);
+  assert.equal((await q('SELECT count(*)::int AS n FROM business_inventory WHERE item_id=$1',[item.id]))[0].n,1);
+});
+
 test('parsing, errors, help and NPC accounts', async () => {
   await ok('alice', '?dance', /Unknown/);
   await ok('alice', '?lookx', /Unknown/);
@@ -250,6 +261,52 @@ test('dealer: buy, stash, deal within demand, search and arrest', async () => {
   assert.equal((await q('SELECT sum(quantity)::int AS n FROM stashes'))[0].n, 5);
   await ok('bob', '?quit', /quit/);
   assert.equal(await held('Bob', 'baton'), 0);
+});
+
+test('dealer grow plots: buy seeds, capacity, ownership, readiness, one-time harvest and skills',async()=>{
+  await reset();
+  await ok('grower','?join Grower',/Welcome/);await fund('Grower',1000);await set('Grower','level',2);
+  await at('Grower','industrial');
+  await ok('grower','?buy seeds 3',/Dealers only/);
+  await ok('grower','?plant 1',/Dealers only/);
+  await ok('grower','?apply dealer',/Street Plug/);
+  await ok('grower','?buy seeds 3',/Bought 3/);
+  await ok('grower','?skills',/Growing Lv 1/);
+  await ok('grower','?plant 2',/No free grow slots/);
+  assert.equal(await held('Grower','seeds'),3);
+  await ok('grower','?plant 1',/Started 1 plot/);
+  const owner=await idOf('Grower');
+  const plot=async()=>(await q('SELECT code FROM grow_plots WHERE character_id=$1 ORDER BY code',[owner]))[0].code;
+  const ready=async()=>q(`UPDATE grow_plots SET planted_at=now()-interval '15 min',ready_at=now()-interval '1 min' WHERE character_id=$1`,[owner]);
+  let id=await plot();
+  await ok('grower','?plant 1',/No free grow slots/);
+  await ok('grower',`?harvest ${id}`,/not ready/);
+  await at('Eve','industrial');
+  await ok('eve',`?harvest ${id}`,/not found/);
+  await ready();await at('Grower','market');
+  await ok('grower',`?harvest ${id}`,/Return to the plot/);
+  await at('Grower','industrial');
+  // Full bag must not consume the plot or award XP.
+  await ok('grower','?buy greenleaf 10',/Bought 10/);
+  await ok('grower',`?harvest ${id}`,/cannot carry/);
+  await ok('grower','?stash put greenleaf 10',/Stashed 10/);
+  const messageId=uuid();const [first,replay]=await Promise.all([say('grower',`?harvest ${id}`,lose,messageId),say('grower',`?harvest ${id}`,lose,messageId)]);
+  assert.equal(first,replay);assert.match(first,/Harvested 2/);assert.equal(await held('Grower','greenleaf'),2);
+  await ok('grower',`?harvest ${id}`,/not found/);
+  await ok('grower','?plant 1',/Started/);id=await plot();await ready();
+  await ok('grower',`?harvest ${id}`,/Growing Lv 2/);
+  assert.equal(await held('Grower','greenleaf'),4);
+  await q("UPDATE market_prices SET demand_left=10 WHERE item_id IN (SELECT id FROM items WHERE item_key='greenleaf')");
+  const before=await money('Grower');
+  await ok('grower','?deal weed 4',/Sold 4/ ,lose);assert.ok(await money('Grower')>before);
+  await ok('grower','?skills',/Street Trade Lv 1 · 20 XP/);
+  await ok('grower','?plant 1',/Started/);id=await plot();
+  await q(`UPDATE worlds SET config=config||'{"substancesEnabled":false}' WHERE id=$1`,[world]);
+  await ok('grower','?plant 1',/are off/);
+  await ok('grower',`?harvest ${id}`,/are off/);
+  await ok('grower',`?grow abandon ${id}`,/Discarded/);
+  await q(`UPDATE worlds SET config=config||'{"substancesEnabled":true}' WHERE id=$1`,[world]);
+  assert.equal((await q('SELECT count(*)::int AS n FROM grow_plots WHERE character_id=$1',[owner]))[0].n,0);
 });
 
 test('arrest takes firearms and revokes the licence', async () => {

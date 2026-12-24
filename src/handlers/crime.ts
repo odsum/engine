@@ -71,7 +71,7 @@ export async function steal(ctx: Ctx) {
   const goods = await one(ctx.db,
     `SELECT b.id AS business_id, b.name AS shop, i.id AS item_id, i.name FROM businesses b
      JOIN business_inventory bi ON bi.business_id=b.id JOIN items i ON i.id=bi.item_id
-     WHERE b.district_id=$1 AND bi.quantity>0 AND bi.unit_price_minor>0 AND NOT (i.metadata ?| array['slot','substance'])
+     WHERE b.district_id=$1 AND bi.quantity>0 AND bi.unit_price_minor>0 AND NOT (i.metadata ?| array['slot','substance','growSeed'])
      ORDER BY random() LIMIT 1`, [c.district_id]);
   if (!goods) throw new GameError('NOTHING_TO_STEAL');
   const won = ctx.rng() < ctx.config.stealChance;

@@ -1,238 +1,304 @@
+# NSSGames — Hustle city engine
 
-# NSSGames - Port Vale: text role-playing game + engine for chat rooms
+A persistent multiplayer text RPG. The Node.js engine owns the game rules, database,
+economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
+connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-## Engine will either return JSON or text in the future connect to your existing platforms such as Stumblechat Chrome Extensions, Discord, Telegram and others.
+This edition pairs with DAYZVIEW **0.17.10** and adds dealer career skills and virtual grow plots.
 
-## Play it locally for testing now.
-Needs Node 22.6+ and PostgreSQL 15+. Set PGHOST, PGUSER, PGPASSWORD as usual.
+## 1. Choose how to play
 
-    npm install
-    createdb city
-    npm run play
-
-Then type lines like `sam: ?join Sam`, `sam: ?look`, `sam: ?help`. Use different names to play several people.
-
-## Run the server for chat clients (DayzView)
-    createdb city
-    npm run serve
-
-It listens on 127.0.0.1:8787 (change with HOST and PORT). Put it behind an HTTPS reverse proxy so players can reach it.
-All rooms share one world. Each room is a city, registered by the first player who enters it.
-
-| Request | Body | Returns |
+| Mode | Requirements | Where replies appear |
 | --- | --- | --- |
-| `POST /v1/players` | `{"username"}` | `{"token"}`; 409 if the name is claimed |
-| `POST /v1/rooms/<room>/enter` | `{"city"?}` | `{"city","registered","joined","cursor"}` |
-| `POST /v1/rooms/<room>/commands` | `{"messageId","text"}` | `{"reply":{"text","private","action","ok"}}` |
-| `GET /v1/rooms/<room>/events?after=<cursor>` | | `{"events":[{"id","type","text"}],"cursor"}` |
-| `POST /v1/rooms/<room>/leave` | `{}` | `{"ok":true}` |
+| Terminal test | Engine + PostgreSQL | Simulated room and private output in the terminal |
+| Regular DAYZVIEW player | Engine + extension + signed-in StumbleChat account | Personal game cards; native room remains usable |
+| DAYZVIEW room host | Engine + extension + a neutral signed-in host + unique room key | Host's city dashboard; native room chat and PMs for other players |
+| Native chat player | An active host in the room + signed-in StumbleChat account | Public chat and private messages; no extension needed |
 
-Room requests need `Authorization: Bearer <player token>`. A player is in one room at a time (409 `playing elsewhere`);
-the hold lapses 90 seconds after their client goes quiet. It is kept in memory, so run one server process.
+Use one hosting tab per room. A host is not a player while the bot lease is active.
 
-The server cannot check who owns a StumbleChat name: the first client to claim it keeps it.
-To release a name: `DELETE FROM player_tokens WHERE username='name';`
-There is no limit yet on new players or new rooms, so add one at the reverse proxy before opening it widely.
+## 2. Install and run the engine
 
-## First game
-?hustle · ?accept <number> · ?buy coffee 3 · ?go downtown · ?deliver <number>
-
-## Connect a chat room
-Your bot needs three things:
-1. handleMessage(pool, worldId, { provider, userId, messageId, text }) for each message (src/chat.ts).
-   It returns null for ordinary chatter, or a reply flagged private when only that player should see it.
-2. deliverEvents(pool, worldId, provider, send) every second or so (src/events.ts).
-3. tick(pool, worldId) every 30 to 60 seconds (src/tick.ts).
-userId and messageId must come from the chat platform, never from what a player types.
-src/play.ts shows all three, including database setup and seeding.
-
-## What is in the world
-- Districts: Downtown, Market, Docks, Industrial
-- Bosses: Mama Rosa (Coffee Run), Big Vince (Parts Drop), The Broker (Quiet Parcel, level 2, adds heat)
-- NPC police, criminals and workers
-- Jobs: courier, clerk, mechanic, teacher, police officer, drug dealer
-- More bosses: Doc Mirage (Night Market), Iron Mae (Extra Padding)
-- Police players: ?cases, ?investigate <case>, ?arrest <name>
-- Heist: ?heist plan, others ?heist join, planner ?heist go (downtown)
-- Crews: ?crew create <name>, invite, join, donate, withdraw, kick, leave
-
-## Weapons and armour
-?shop, ?buy, ?equip <item>, ?weapons, ?repair <item>, ?upgrade grip|reinforced|lining <item>
-- Iron Hardware (industrial): bat, padded jacket. Lucky Pawn (docks): knife, lockpick.
-- Mae's Armory (docks): pistol (level 4), vest (level 4), shotgun (level 7, illegal).
-- ?licence (downtown, level 4, not wanted) makes a pistol and vest legal. Arrest revokes it.
-- Equipped weapons count in fights, mugging and heists. Armour reduces damage.
-- Gear wears out. Firearms are always noticed and add heat.
-
-## Drug Dealer job (level 2)
-?apply dealer, then ?buy at The Back Room (industrial), ?prices, ?go <district>, ?deal <item> [qty]
-- ?stash put/take <item> [qty] at The Back Room. Searches and arrests cannot reach the stash.
-- Carry up to 10. Each district buys 10 of each per hour. Every sale adds heat.
-- Police: ?search <name> needs a wanted level or an open case.
-- Substances are fictional. Set "substancesEnabled": false in worlds.config to switch them off.
-- ?use: Blue Caps heal; Greenleaf, Neon and Glass Halo boost, then have a drawback.
-
-## Change the game
-src/content.ts holds places, people, prices, jobs and missions. src/config.ts holds balance values,
-which worlds.config can override. Seeding only adds what is missing: it does not update or
-remove rows already in the database.
-
-## Tests
-    npm test      # needs a database user that may create databases
-
-## Simplifications
-- Game actions in a world run one at a time. Fine for chat rooms.
-- One city is seeded. The schema allows more.
-- Ledger balances are summed from all entries; add a balance table if the game gets big.
-- Events are delivered at least once, so a crash mid-delivery can repeat a message.
-- Failed commands are not stored for replay.
-- No web login or account linking: the chat platform's user ID is the identity.
-- The 001 character_locations table is unused; a character's location is on the character row.
-
-
-## Other notes 
-
-Changes to existing behaviour:
-
-Fights currently use the best weapon carried. They will use the equipped one, so existing Bat owners need it equipped by the migration.
-?use currently handles healing only.
-?steal can currently take any item a shop sells.
-
-Out of scope for now: player-to-player trade and gifting of these items, addiction mechanics and production of any kind.
-## Optional presentation metadata for Dayzview 0.16.1
-
-The existing command reply remains `{text, private, action, ok}`. Successful replies may also contain `visual` with a district slug/display name, stable art references (`{kind,key}`), and the live price/stock rows for `shop.list`. The server supplies identifiers, not image URLs. Clients can ignore `visual`; no database migration is needed. Quoted NPC nicknames also accept their quote-stripped text-command spelling, with an exact name match taking priority.
-
-Test the presentation helper without a database:
+Requirements: Node.js 22.6 or newer (Node 22 LTS recommended), npm, PostgreSQL 15+.
+Docker Compose is optional; the supplied compose file uses PostgreSQL 17 and
+runs the database only, not the Node server.
 
 ```sh
-node --experimental-strip-types --test test/presentation.test.ts
+git clone https://github.com/odsum/engine.git
+cd engine
+npm ci
+cp .env.example .env
 ```
 
-## Trusted native StumbleChat room bot (DAYZVIEW 0.17.5)
-Deploy the engine before updating the extension. Bot access is disabled unless a room is explicitly configured.
-No SQL migration is required. Use a high-entropy secret per room and keep it outside version control:
+If you already run PostgreSQL, skip the Compose commands and use your existing
+database and credentials. For a fresh local Compose deployment, change
+`POSTGRES_PASSWORD` in `docker-compose.yaml` before creating its volume,
+and preferably bind database port to `127.0.0.1:5432:5432`. Then run:
 
-```bash
-BOT_KEY="$(openssl rand -hex 32)"
-printf '%s\n' "$BOT_KEY"  # copy securely into the dedicated extension's Room bot settings
-export BOT_ROOM_KEYS="$(printf '{"port-vale":"%s"}' "$BOT_KEY")"
+```sh
+docker compose up -d postgres
+docker compose exec postgres pg_isready -U appuser -d appdb
+```
+
+Edit the project-root `.env` to match the database:
+
+```dotenv
+PGHOST=127.0.0.1
+PGPORT=5432
+PGDATABASE=appdb
+PGUSER=appuser
+PGPASSWORD=REPLACE_WITH_MATCHING_PASSWORD
+HOST=127.0.0.1
+PORT=8787
+BOT_ROOM_KEYS={}
+```
+
+Use your actual database password, not the placeholder. An existing PostgreSQL
+volume retains its initialized credentials; editing Compose alone will not change
+its password. Never commit `.env`; restrict access (e.g. `chmod 600 .env`).
+
+```sh
 npm run serve
+# In another terminal:
+curl http://127.0.0.1:8787/v1/health
 ```
 
-Replace `port-vale` with the exact lowercase StumbleChat room slug. For systemd or Docker, inject the same
-JSON environment variable via your secret configuration and keep it out of logs. Use HTTPS in production.
-Each bot endpoint requires the configured room's Bearer key. POST gameplay relay requests also require a unique browser instance ID; the read-only dashboard does not:
+Expected health reply: `{"ok":true}`. The server automatically runs pending
+SQL migrations from `db/` before listening. Restart the engine after updates.
+Migration `006_grower_skills.sql` adds skill and plot tables and missing seed
+inventory to existing cities; it does not reset existing characters. Back up
+your DB before upgrading. Do not delete its volume or reimport the initial SQL.
 
-| POST /v1/rooms/:room/bot/… | JSON body |
+Both `npm run serve` and `npm run play` load the project's `.env`. Exported
+shell variables take precedence, even if stale or empty. If Kitty/another
+terminal has different exports, use the project file consistently and clear
+stale variables before restarting (for example `unset BOT_ROOM_KEYS`). A
+SCRAM password error usually means PG credentials are missing or mismatched.
+
+For a remote deployment, use a reachable HTTPS reverse proxy, forward the
+Authorization header and all /v1/ routes, restrict access to PostgreSQL, and
+apply appropriate API rate limits. Loopback URLs work only on the same machine
+as the browser; use the actual public HTTPS engine URL for remote players.
+Run one engine process: leases and presence are currently in memory.
+
+## 3. Terminal test (no browser)
+
+Use a separate test database if you do not want test data in your live DB.
+
+```sh
+npm run play
+```
+
+Type lines into the terminal under a simulated username:
+
+```text
+alice: ?join Alice
+alice: ?look
+alice: ?help
+alice: ?hustle
+bob: ?join Bob
+bob: ?jobs
+```
+
+Use Ctrl+D to exit. Console players use the separate console world/provider,
+not live StumbleChat identities. Migrations still run against the configured DB.
+
+## 4. Regular play with DAYZVIEW
+
+1. Clone [dayzview](https://github.com/odsum/dayzview), open `chrome://extensions`,
+   enable Developer mode and **Load unpacked** the folder containing `manifest.json`.
+2. Open a StumbleChat room with a signed-in account. Open the DAYZVIEW toolbar popup.
+3. Enable **DAYZVIEW enabled**. Leave **Run as game bot** off. Set **Custom room view**
+   on for the custom layout or off for native chat plus local game notices.
+4. Under **Game server**, enter `http://127.0.0.1:8787` for a local engine or
+   the deployed HTTPS address; press **Connect** and approve the host permission.
+5. Reload the room. DAYZVIEW enters the city and attempts to join using your account.
+   Try `?look`, `?help`, `?hustle`. If auto-join cannot select a name, use `?join Alice`.
+   The sidebar's player, work, market and notifications views use your own character.
+
+The prefix can be changed in the toolbar. Examples here use the default `?`;
+DAYZVIEW converts your chosen prefix to the engine's canonical syntax.
+No room bot key is necessary for ordinary player mode.
+
+## 5. Configure a room host
+
+The engine must know the **exact normalized room slug**, e.g.
+`newsecretsociety` from `/room/newsecretsociety`. Generate a separate secret
+for each room:
+
+```sh
+openssl rand -hex 32
+```
+
+Put the private result in the engine's `.env` (replace the placeholder):
+
+```dotenv
+BOT_ROOM_KEYS='{"newsecretsociety":"REPLACE_WITH_GENERATED_ROOM_KEY"}'
+```
+
+Keys must be at least 32 characters; 64 hex characters are recommended.
+Multiple rooms use one JSON object with distinct keys. Slugs normalize to
+lowercase; key values remain case-sensitive. Restart `npm run serve`;
+startup prints configured slugs, not keys.
+
+Verify the engine directly in Bash without printing the secret:
+
+```sh
+read -rs -p 'Room key: ' KEY; echo
+curl -i -X POST http://127.0.0.1:8787/v1/rooms/newsecretsociety/bot/authenticate \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{}'
+unset KEY
+```
+
+A 200 confirms key authentication, not a live relay. A 401 means the request
+did not authenticate: check exact slug, saved key, the serving process's env,
+server URL, and proxy forwarding. If a key was posted publicly, rotate it.
+
+In the DAYZVIEW toolbar:
+
+1. Connect to the same game server. Set the command prefix you want players to use.
+2. Under **Room bot**, enter the room slug and issued key; **Save bot settings**.
+3. Enable **Run as game bot** and use **Verify saved room key**.
+4. Sign in as a neutral host in that room. Reload the room and open the city operator sidebar.
+   If the key is verified but the relay is inactive, press **Repair relay**.
+5. Check that the relay is active, the room and host account match, and the dashboard
+   displays city statistics, public player/NPC rosters and settings. Keep the hosting tab open.
+
+From a **different** signed-in account in the room (no extension needed), send
+`?help` for the short public guide and `?hustle` to join or view missions.
+Use your configured prefix, not necessarily `?`. Send a native test PM **from
+the host to that consenting participant** to calibrate private-message transport;
+confirm the relay reports public + private, then test `?help full`, `?me` and
+`?bank`. These return privately. A PM-originated request always replies by PM.
+
+The host's dashboard never loads their player profile while hosting. It does
+not return personal balances, bags, private news or command history. Native
+PMs are visible to the neutral host account, so use a trusted host.
+Private commands are blocked before mutation when native PMs are disabled or
+unconfirmed; no secret reply falls back to the public room. Extension players
+receive private data directly from the engine, not via the host.
+
+Operator settings include accepting commands, public news, native PMs, and
+public game invitations. The introduction and randomized 60–80 minute reminders
+use the city name and the saved prefix. Conservative relay defaults: 180 UTF-8
+bytes per message, at least 3 seconds between sends, 12 sends/minute, bounded
+queue and command cooldowns. These are local safeguards, not verified site limits.
+Long results use the configured prefix + `more` for the next page.
+
+To play as the host account again, choose **Stop hosting & return to player
+mode** or switch off **Run as game bot**. The existing player token and
+character are preserved. If stopping could not reach the engine, allow the
+90-second lease to expire. Other rooms remain observers while hosting is enabled.
+
+## 6. Grower career and skill progression
+
+The Street Plug (dealer) job unlocks at **character level 2**. All production,
+timing, quantities and prices are abstract fictional game mechanics.
+
+Earn character XP from regular missions first. When eligible:
+
+| Game command | Action |
 | --- | --- |
-| start | instance, operator (signed-in StumbleChat account) |
-| command | instance, username, text (canonical ?prefix), messageId, optional publicOnly |
-| events | instance, after (cursor), online (username array, max 100) |
-| stop | instance |
+| `?apply dealer` | Enter the Street Plug career (quit another job first) |
+| `?go industrial`, `?shop` | Visit The Velvet Room dealer shop |
+| `?buy seeds 1` | Buy virtual Kush Seeds (25 game credits each by default) |
+| `?plant 1` | Spend a seed to start a virtual plot in that district |
+| `?grow` | List your plot IDs, virtual readiness, location, and Growing skill |
+| `?harvest <plot>` | Claim a ready plot's Kush while in its district |
+| `?deal greenleaf 2` | Sell existing game inventory into the dealer market (`weed` is an alias) |
+| `?skills` | See Growing and Street Trade levels and skill XP |
+| `?grow abandon <plot>` | Remove your plot and free its slot, without a refund |
 
-The API checks room scope, registered-format account names, recognized command verbs, and an active
-90-second single-instance lease; it limits requests to 60/minute and commands to 12 per rolling minute,
-with four seconds between commands for one username. The bot is a trusted adapter that observes platform
-identities, not an independently verified StumbleChat login. Never give its key to players. Usernames that
-first play through the bot are reserved against ordinary first-claim tokens; existing direct player tokens
-continue working. A bot-first account needs verified account linking or administrator migration before
-direct extension play; the pre-existing direct first-claim authentication weakness is not solved by this relay.
+Aliases: `?grow status`, `?grow plant 1`, `?grow harvest <plot>`.
+Default plot timer: 600 seconds of real elapsed **game time**, configurable with
+`growCycleSeconds` in `worlds.config`. Progress and readiness persist over
+disconnects/restarts; plot inventory is awarded only once on harvest.
+Harvest grants 15 Growing XP per plot. Successful dealer sales grant
+5 Street Trade XP per unit, including existing purchased inventory.
+Skill XP is independent of character XP.
 
-A hosting account cannot enter, execute a command or fetch player events until
-its lease stops/expires. Its existing character and token are preserved. Bot commands use the same world and account
-identities; public news is read once per room feed, and private events include only authorized online
-recipients. Offline/overflow news is best effort. Command idempotency remains engine-backed where supported;
-the browser uses an observed message ID when available and otherwise a generated ID plus rate limiting.
-Run one engine process (presence and bot lease are in-memory); a restart clears leases.
+| Skill level | Cumulative skill XP | Growing plot capacity | Virtual yield per new plot | Street Trade sale bonus |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0 | 1 | 2 | 0% |
+| 2 | 30 | 2 | 2 | 5% |
+| 3 | 90 | 3 | 3 | 10% |
+| 4 | 180 | 4 | 3 | 15% |
+| 5 | 300 | 5 | 4 | 20% |
 
-Run the offline HTTP and event visibility tests:
-```bash
-node --experimental-strip-types --test test/bot-api.test.ts test/presentation.test.ts
+New plots use the skill level at planting; sale bonuses use the level before
+that sale. Existing market demand, inventory capacity, wallet ledger and heat
+rules still apply. The new skill and plot replies, seed purchase and sales are
+personal results (PM in host mode). Set `substancesEnabled: false` in the
+world config to switch off buying seeds, planting, harvesting and dealer sales.
+Players can still view/abandon plots to free slots. Police recruitment requires
+no active grow plots. DAYZVIEW 0.17.10 includes Growing and Skills controls in
+the player panel and Market, and a harvest shortcut for ready local plots.
+
+## 7. More commands and game configuration
+
+Start with `?help`, `?look`, `?hustle`, `?accept <id>`, `?buy coffee 3`,
+`?go downtown`, `?deliver <id>`. Other systems: jobs and wages, bank and bag,
+NPC and player police, wanted levels, jail and bail, crews and heists,
+weapon/equipment durability, licences, repairs and fictional item effects.
+Use `?help` for current commands and syntax.
+
+Content defaults are in `src/content.ts`; balance defaults in `src/config.ts`.
+Each world's JSON `worlds.config` can override them. Seeding adds missing
+rows, but does not overwrite existing names, prices or customized inventory.
+Existing cities may therefore have different display names from the defaults.
+
+## 8. HTTP API and adapters
+
+| Method / endpoint | Purpose |
+| --- | --- |
+| GET /v1/health | Health check |
+| POST /v1/players | Claim a username, receive a player token |
+| POST /v1/rooms/:room/enter | Enter/register a city (player token) |
+| POST /v1/rooms/:room/commands | Submit `{messageId,text}` (player token) |
+| GET /v1/rooms/:room/events?after=0 | Player-visible event cursor |
+| POST /v1/rooms/:room/leave | Release player presence |
+| POST /v1/rooms/:room/bot/authenticate | Verify room key using empty JSON |
+| POST /v1/rooms/:room/bot/start | Acquire lease with `{instance,operator}` |
+| POST /v1/rooms/:room/bot/command | Relay a command with `{instance,username,messageId,text,publicOnly}` |
+| POST /v1/rooms/:room/bot/events | Poll with `{instance,after,online}`; read-only dashboard via `{instance,dashboardOnly:true}` |
+| POST or GET /v1/rooms/:room/bot/dashboard | Authenticated read-only snapshot (POST empty JSON) |
+| POST /v1/rooms/:room/bot/stop | Release matching lease |
+
+Player and bot tokens are separate Bearer credentials. Bot commands receive
+explicit reply audience (`private`), not a public-by-default reply. Dashboard
+reads do not activate a bot, enter a character or consume events. The dashboard
+is rate-limited independently (20/minute/room). Player replies may carry
+stable presentation keys, never arbitrary artwork URLs.
+
+For another chat adapter, see `src/play.ts`: authenticate real platform account
+IDs, call `handleMessage` with stable message IDs, deliver events to their
+specified audiences, and run `tick` periodically. Never derive identities from
+command text.
+
+Limitations: the direct token registration is first-claim and is not proof of
+StumbleChat account ownership. Bot-first accounts are reserved and require
+verified linking/administrator migration before direct play. Use a controlled
+community deployment; no public-scale registration protections or verified
+cross-platform account linking are implemented yet. Events are best effort
+(at-least-once); presence is in memory and leases expire after 90 seconds.
+
+## 9. Tests
+
+Offline checks (no database required):
+
+```sh
+node --experimental-strip-types --test test/grower.test.ts test/presentation.test.ts test/relay-policy.test.ts test/bot-api.test.ts
 ```
-Run `npm test` with a running PostgreSQL instance for the full game integration suite.
 
-### Bot onboarding update (DAYZVIEW 0.17.1)
-The native relay may serve its fixed public quick guide before PM transport is calibrated. Bare
-`?hustle` now creates a character for a new signed-in bot player using a sanitized account name
-(with a deterministic collision fallback), and shows missions for an existing character.
-The bot's `?help` / `?help full` returns the complete command guide privately without creating
-or reserving an account. Bare `?bank` is now a private wallet/bank balance query for both clients.
-No database migration is needed. Existing non-host player routes still operate normally.
+Full integration tests require a running PostgreSQL instance and a user that
+may create/drop test databases. Test files use exported PG connection variables,
+not the project .env loader; set test database credentials in the test shell.
 
+```sh
+npm test
+```
 
-### City operator dashboard (0.17.2)
-
-`POST /v1/rooms/:room/bot/dashboard` (empty JSON object) or the compatible GET endpoint requires that room's Bearer key and returns
-only city/world status, aggregate counts, district statistics, public character
-names/recent presence, NPC names/roles/status, recent public news and current
-relay status. It does not start a lease or authenticate/enter a player. No
-private player fields, message history, account tokens or private news are
-returned. Active hosting accounts are excluded from the player list. The
-dashboard permits 20 refreshes per room per minute, separate from bot traffic.
-Unregistered cities return `registered:false` without creating a city.
-
-The `start` request requires the signed-in operator account. This is a breaking
-change for older relay clients: update both repositories together. While the
-90s lease is active, that account cannot play even through a direct API token.
-Stop hosting before changing the account or returning to player mode.
-
-### Room-safe versus private delivery (0.17.3)
-
-The bot command endpoint returns an explicit `reply.private` boolean.
-Only a successful action on the explicit public allowlist can go to the room:
-city look/map/travel, shop and job listings, job apply/quit, public street prices,
-and mission acceptance. Successful enrollment returns a public welcome with no
-starting wallet. All other results (bank, bag/inventory, health, equipment,
-stash, personal mission boards, earnings, police/crew information, full help
-and errors) default to private; unknown actions fail closed.
-
-Set `publicOnly:true` when PMs are unconfirmed or disabled. Public-safe actions
-and enrollment still work, private-only commands are rejected before any
-player/command mutation, and private errors and personalized mission boards
-are replaced by generic safe notices. The public reply has no visual or
-personal metadata. The extension adds a player label and paginates safely,
-with requests originating from PM always returning by PM.
-
-Public news and private events still use separate audiences. Arrest
-announcements no longer disclose fines or seized inventory; the suspect
-receives the details privately. Historical public arrest text is redacted when
-delivered or displayed in the dashboard. Poll events with an empty online
-recipient list to receive only public news.
-
-Native PMs require a trusted neutral host: the room key is privileged and the
-operator account can see them. PMs are enabled by default, with a setting to
-disable them. The operator cannot play while hosting. Direct extension players
-use their own tokens without routing their private game results through the bot.
-
-
-### Dashboard transport fix (0.17.4)
-
-The read-only dashboard supports POST with an empty JSON object so it can use
-the same transport and room-key Authorization header as the gameplay relay.
-GET is retained for compatibility. Neither method starts or renews a lease,
-and both share the existing 20 refreshes/minute limit and strict room-key
-validation. The server sends no-store responses. If the gameplay relay has
-authenticated but the dashboard rejects the same room key, verify routing
-and Authorization forwarding at the reverse proxy for the dashboard path.
-The live relay can only be confirmed after a successful authenticated request,
-not by the extension toggle alone.
-
-### Shared authentication and operator sidebar (0.17.5)
-
-The engine loads the project's .env automatically when started directly
-(including npm run serve), without overriding exported variables. At startup
-it reports the configured bot room slugs and never prints the keys. Room
-slugs and full StumbleChat room URLs normalize to lowercase; keys remain
-case-sensitive with surrounding whitespace trimmed. Invalid maps and
-conflicting keys for the same normalized room are rejected at startup.
-
-POST /v1/rooms/:room/bot/authenticate with an empty JSON object verifies the
-same room-key bearer authentication as the bot and dashboard, before DB
-queries. It never starts or renews a lease. POST /v1/rooms/:room/bot/events
-with {instance, dashboardOnly:true} returns the same read-only dashboard
-snapshot through an already-active, matching bot lease. It doesn't consume
-events, request private messages or renew the lease. The standalone
-dashboard remains available before a bot starts; both dashboard methods share
-the 20 refreshes/minute limit. These operations never accept a player token,
-and neither changes the room's key requirement.
+Run the DAYZVIEW tests in its own repo with `node --test tests/*.test.cjs`.
+For a live acceptance test, repeat the two-account host test in section 5
+and verify that private career commands do not appear in public chat.

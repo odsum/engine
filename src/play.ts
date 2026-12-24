@@ -1,6 +1,8 @@
 // A pretend chat room in your terminal. Type "alice: ?join Alice", then "alice: ?look".
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { migrate } from './migrate.ts';
 import { seed } from './seed.ts';
@@ -8,6 +10,8 @@ import { tick } from './tick.ts';
 import { handleMessage } from './chat.ts';
 import { deliverEvents } from './events.ts';
 
+const envFile=fileURLToPath(new URL('../.env',import.meta.url));
+if(existsSync(envFile))process.loadEnvFile(envFile);
 const pool = new pg.Pool({ database: process.env.PGDATABASE ?? 'city' });
 
 await migrate(pool);

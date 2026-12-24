@@ -79,5 +79,6 @@ export const carriedSubstances = async (w: World, characterId: string): Promise<
     WHERE s.character_id=$1 AND i.metadata ? 'substance'`, [characterId])).n;
 
 export const holdsContraband = async (w: World, characterId: string) => !!(await one(w.db,
-  `SELECT 1 FROM (SELECT character_id, item_id FROM inventory_stacks UNION ALL SELECT character_id, item_id FROM stashes) s
-   JOIN items i ON i.id=s.item_id WHERE s.character_id=$1 AND i.metadata ? 'illegal'`, [characterId]));
+  `SELECT 1 WHERE EXISTS(SELECT 1 FROM (SELECT character_id, item_id FROM inventory_stacks UNION ALL SELECT character_id, item_id FROM stashes) s
+   JOIN items i ON i.id=s.item_id WHERE s.character_id=$1 AND i.metadata ? 'illegal')
+   OR EXISTS(SELECT 1 FROM grow_plots WHERE character_id=$1)`, [characterId]));

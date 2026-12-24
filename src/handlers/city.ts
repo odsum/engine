@@ -2,7 +2,7 @@
 import { requiredXp } from '../config.ts';
 import { GameError } from '../errors.ts';
 import { findItem, effect, carriedSubstances, settleEffects } from '../gear.ts';
-import { isOfficer, one, all, emit, balance, transfer, wallet, bank, stars, addItem, removeItem, type Ctx, type Params } from '../core.ts';
+import { isDealer, isOfficer, one, all, emit, balance, transfer, wallet, bank, stars, addItem, removeItem, type Ctx, type Params } from '../core.ts';
 
 export async function profile(ctx: Ctx) {
   const c = ctx.character, w = c.world_id;
@@ -75,8 +75,9 @@ async function offer(ctx: Ctx, key: string) {
 export async function buy(ctx: Ctx, p: Params) {
   const c = ctx.character, quantity = p.quantity ?? 1, o = await offer(ctx, p.item);
   const { metadata: m } = await findItem(ctx, c.world_id, o.name);
-  if (m.substance && !ctx.config.substancesEnabled) throw new GameError('SUBSTANCES_OFF');
+  if ((m.substance || m.growSeed) && !ctx.config.substancesEnabled) throw new GameError('SUBSTANCES_OFF');
   if ((m.illegal || m.licence) && (await isOfficer(ctx, c.id))) throw new GameError('OFFICERS_CANNOT');
+  if(m.growSeed&&!(await isDealer(ctx,c.id)))throw new GameError('DEALERS_ONLY');
   if (c.level < (m.level ?? 1)) throw new GameError('LEVEL_TOO_LOW', { required: m.level });
   if (m.slot && quantity + ((await one(ctx.db, 'SELECT quantity FROM inventory_stacks WHERE character_id=$1 AND item_id=$2', [c.id, o.item_id]))?.quantity ?? 0) > 1)
     throw new GameError('ALREADY_OWNED');

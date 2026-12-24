@@ -5,6 +5,8 @@ import * as crime from './handlers/crime.ts';
 import * as crew from './handlers/crew.ts';
 import * as gear from './handlers/gear.ts';
 import * as street from './handlers/street.ts';
+import * as growing from './handlers/growing.ts';
+import { skills } from './skills.ts';
 import type { Ctx, Params } from './core.ts';
 import type { Config } from './config.ts';
 import { GameError } from './errors.ts';
@@ -49,6 +51,11 @@ export const COMMANDS: Command[] = [
   def('licence|license', 'gear.licence', 'Firearm licence (downtown)', 'mutation', gear.licence),
   def('prices', 'street.prices', 'Street prices', 'query', street.prices),
   def('deal', 'street.deal', 'Sell on the street (dealers)', 'mutation', street.deal, { item: str, quantity: qty }),
+  def('skills', 'skills.list', 'Your skill levels', 'query', skills),
+  def('grow|grow status', 'grow.list', 'Your virtual grow plots', 'query', growing.list),
+  def('plant|grow plant', 'grow.plant', 'Start game grow plots', 'mutation', growing.plant, { quantity: num }),
+  def('harvest|grow harvest', 'grow.harvest', 'Collect a ready game plot', 'mutation', growing.harvest, { plot: num }),
+  def('grow abandon', 'grow.abandon', 'Discard one of your game plots', 'mutation', growing.abandon, { plot: num }),
   def('stash', 'stash.list', 'Your stash', 'query', street.stash),
   def('stash put', 'stash.put', 'Hide goods (dealers)', 'mutation', street.put, { item: str, quantity: qty }),
   def('stash take', 'stash.take', 'Collect goods', 'mutation', street.take, { item: str, quantity: qty }),
