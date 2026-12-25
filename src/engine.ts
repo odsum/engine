@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { transaction, type Db } from './db.ts';
 import { parse, type Input, type Parsed } from './commands.ts';
 import { DEFAULTS, type Config } from './config.ts';
+import { jailStatus,releaseDue } from './sentencing.ts';
 import { GameError } from './errors.ts';
 import type { Rng } from './core.ts';
 
@@ -58,17 +59,24 @@ async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng, 
      WHERE c.account_id=$1 AND c.world_id=$2 AND c.status <> 'deleted' AND w.status='active'`,
     [req.accountId, req.worldId])).rows[0];
   if (!character) throw new GameError('CHARACTER_NOT_FOUND');
-  // A finished sentence releases on the next command, without waiting for the tick.
-  if (character.status === 'jailed' && mutation) {
-    const free = await db.query(`UPDATE jail_records SET status='released', released_at=now()
-      WHERE character_id=$1 AND status='incarcerated' AND release_at<=now()`, [character.id]);
-    if (free.rowCount) {
-      await db.query(`UPDATE characters SET status='active' WHERE id=$1`, [character.id]);
-      character.status = 'active';
+  const config: Config = { ...DEFAULTS, ...character.world_config };
+  // Queries as well as mutations can observe release without waiting for the heartbeat.
+  if (character.status === 'jailed') {
+    if(!mutation)await lockWorld(db,req.worldId);
+    const freed=await releaseDue({db,config,rng,requestId:req.requestId??''},req.worldId,character.id);
+    if(freed.length || (await db.query('SELECT status FROM characters WHERE id=$1',[character.id])).rows[0]?.status==='active'){
+      character.status='active';
+      if(command.name==='police.bail'){
+        const result:Result={success:true,action:command.name,data:{cost:0,expired:true}};
+        await db.query(`UPDATE idempotency_records SET status='completed',response=$3,completed_at=now() WHERE account_id=$1 AND request_id=$2`,[req.accountId,req.requestId,result]);
+        return result;
+      }
     }
   }
-  if (!command.allowedStates.includes(character.status)) throw new GameError(character.status === 'jailed' ? 'IN_JAIL' : 'FORBIDDEN');
-  const config: Config = { ...DEFAULTS, ...character.world_config };
+  if (!command.allowedStates.includes(character.status)) {
+    const j=character.status==='jailed'?await jailStatus({db,config,rng,requestId:req.requestId??''},character.id):null;
+    throw new GameError(character.status === 'jailed' ? 'IN_JAIL' : 'FORBIDDEN',j?{remainingSeconds:j.remainingSeconds,bailCost:j.bailCost}:{});
+  }
 
   if (command.cooldownKey) {
     const cd = (await db.query(

@@ -7,6 +7,7 @@ import { all, one, emit, type World, type Character } from './core.ts';
 import { simulateCity, type NpcScope } from './npc.ts';
 import { rotateChallenges } from './handlers/power.ts';
 import { settleEffects } from './gear.ts';
+import { releaseDue } from './sentencing.ts';
 import { refreshGigBoard } from './gig-board.ts';
 
 export async function tick(pool: pg.Pool, worldId: string, options: Options & NpcScope = {}) {
@@ -20,11 +21,7 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options & Np
         OR (status IN ('accepted','in_progress') AND deadline_at<=clock_timestamp()))`, [worldId]);
 
     // Jail releases.
-    const freed: Character[] = await all(db,
-      `WITH done AS (UPDATE jail_records j SET status='released', released_at=now() FROM characters c
-         WHERE c.id=j.character_id AND c.world_id=$1 AND j.status='incarcerated' AND j.release_at<=now() RETURNING c.id)
-       UPDATE characters SET status='active' WHERE id IN (SELECT id FROM done) RETURNING *`, [worldId]);
-    for (const c of freed) await emit(w, c, 'police.released', '🔓 You are out of jail');
+    await releaseDue(w,worldId);
 
     await settleEffects(w, worldId);
     await db.query(`UPDATE characters c SET health=LEAST(max_health, health+5) FROM active_effects e

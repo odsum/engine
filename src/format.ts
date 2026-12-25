@@ -27,7 +27,7 @@ const streetProgress=(d:any)=>d.xp?' · ✨ +'+d.xp+' XP\n'+skillLine(d.skill)+u
 const OK: Record<string, (d: any) => string> = {
   'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
   'help.full': (d) => `📖 Commands\n${d.commands.join(' · ')}`,
-  'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : ''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
+  'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : ''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}${d.jail?`\n🔒 Jail: ${d.jail.remainingSeconds}s left · Bail ${d.jail.bailCost}${d.jail.priorOffences?' · Repeat offence':''}`:''}`,
   'inventory.list': (d) => rows('🎒 Inventory', d.items, (i) => `${withEmoji(itemEmoji(i.key ?? i.name), i.name)} ×${i.quantity}`, '🎒 Your inventory is empty'),
   'city.map': (d) => rows(`🗺️ ${d.city}`, d.districts, (x) => `${x.here ? '📍' : '▫️'} ${withEmoji(districtEmoji(x.slug ?? x.name), x.name)} (${x.slug}): ${withListEmojis(String(x.places).split(', ').filter(Boolean), businessEmoji)}`, ''),
   'city.look': (d) => `📍 ${withEmoji(districtEmoji(d.district), d.district)}\n🏪 ${d.places.length ? withListEmojis(d.places, businessEmoji) : 'nothing'}\n👥 ${d.people.length ? d.people.map((p: any) => `${withEmoji(npcEmoji(p.name), p.name)}${p.title ? ` (${p.title})` : ''}`).join(', ') : 'nobody'}`,
@@ -72,7 +72,7 @@ const OK: Record<string, (d: any) => string> = {
   'job.work': (d) => `💼 Shift done${d.task?' — '+d.task:''} · 💵 +${d.pay} · ✨ +${d.xp} XP${d.skill?'\n'+skillLine(d.skill)+(d.bonus?' · +'+d.bonus+'% pay':''):''}${up(d)}`,
   'hustle.list': (d) => [
     '💼 Gigs · '+(d.district??'Your district'),
-    ...(d.missions.length?d.missions.map((m:any)=>`#${m.code} ${withEmoji(missionEmoji(m.title), m.title)} (${withEmoji(npcEmoji(m.boss), m.boss)}): ${m.item?`${m.quantity}× ${withEmoji(itemEmoji(m.item), m.item)}`:'Quick gig'} · 💵 ${m.reward} · ✨ ${m.xp} XP${m.status==='available'?'':' · ⏳ yours'} · ${m.here!==false?`[[gig]] ${m.code}`:m.bossSlug?`[[go]] ${m.bossSlug}`:`[[go]] ${m.dropSlug}`}`):['No eligible gigs here right now.']),
+    ...(d.missions.length?d.missions.map((m:any)=>`#${m.code} ${withEmoji(missionEmoji(m.title), m.title)} (${withEmoji(npcEmoji(m.boss), m.boss)}): ${m.item?`${m.quantity}× ${withEmoji(itemEmoji(m.item), m.item)}`:'Quick gig'} · 💵 ${m.reward} · ✨ ${m.xp} XP${m.status==='available'?'':` · ⏳ yours${m.dropAt?' · Deliver to '+m.dropAt:''}`} · ${m.status!=='available'?(m.dropSlug&&m.dropSlug!==d.districtSlug?`[[go]] ${m.dropSlug}`:`[[deliver]] ${m.code}`):m.here!==false?`[[gig]] ${m.code}`:`[[go]] ${m.bossSlug??m.dropSlug}`}`):['No eligible gigs here right now.']),
     ...(d.nearby??[]).map((x:any)=>`📍 ${x.name} · ${x.count} gig${x.count===1?'':'s'} · [[go]] ${x.slug}`),
     'Travel to a contact, then [[hustle]] or [[gig]] <id>. Quick gigs buy supplies automatically.'
   ].join('\n'),
@@ -85,7 +85,7 @@ const OK: Record<string, (d: any) => string> = {
   'heist.plan': (d) => `🤫 Job planned at ${d.bank}. Others: [[heist]] join, then you: [[heist]] go`,
   'heist.join': (d) => `🤝 You are in. Crew of ${d.crew}`,
   'heist.go': (d) => `🏦 ${d.status.replaceAll('_', ' ').toUpperCase()} · take ${d.total} · crew: ${d.crew.join(', ')}`,
-  'police.bail': (d) => `🔓 Bail paid: ${d.cost}`,
+  'police.bail': (d) => d.expired?'🔓 Your sentence is served. No bail charged.':`🔓 Bail paid: ${d.cost}`,
   'police.cases': (d) => rows('🗂️ Open cases', d.cases, (k) => `#${k.code} ${k.type} · ${k.suspect} · 🔎 ${k.suspicion}% · ${k.lastSeen} · [[patrol]] ${k.code}`, '🗂️ No open cases'),
   'police.investigate': (d) => `🔎 Case #${d.code}: ${d.suspect} is at ${d.suspicion}%${d.canArrest ? ' · 🚔 you can [[arrest]]' : ''}`,
   'police.patrol': (d) => d.arrested?`🚔 Arrested ${d.suspect} · bounty ${d.bounty} · ${d.district}${up(d)}`:`🔎 Case #${d.code}: ${d.suspicion}% · [[patrol]] ${d.code} again after cooldown`,
@@ -140,6 +140,7 @@ export function toText(r: Result, prefix = WIRE_PREFIX): string {
     const {boss,district,slug}=r.error.details;
     return renderCommandText(`📍 Meet ${boss} in ${district}. [[go]] ${slug} then try your gig again.`,prefix);
   }
+  if(r.error.code==='IN_JAIL'&&typeof r.error.details.remainingSeconds==='number')return renderCommandText(`🔒 You are in jail · ${r.error.details.remainingSeconds}s left · Bail ${r.error.details.bailCost}. [[bail]] or wait`,prefix);
   const wait = r.error.details.retryAfterSeconds;
   return renderCommandText(ERRORS[r.error.code] ?? ERRORS.INTERNAL_ERROR,prefix) + (wait ? ` (${wait}s)` : '');
 }

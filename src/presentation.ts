@@ -5,6 +5,9 @@ import { BUSINESSES, DISTRICTS, ITEMS, JOBS, MISSIONS, NPCS } from './content.ts
 type Kind = 'district' | 'item' | 'business' | 'npc' | 'job' | 'mission';
 type Ref = { kind: Kind; key: string };
 export type Visual = { district?: { slug: string; name: string }; primary?: Ref; subjects?: Ref[];
+  people?: {name:string; npc:boolean; job?:string}[];
+  missions?: {code:number;title:string;boss:string;reward:number;xp:number;status:string;here:boolean;bossSlug?:string;dropSlug?:string;dropAt?:string;item?:string;quantity:number}[];
+  nearbyGigs?: {name:string;slug:string;count:number}[];
   goods?: { key: string; name: string; shop: string; shopKey?: string; price: number; stock: number }[] };
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const find = (kind: Kind, value: unknown): Ref | undefined => {
@@ -21,6 +24,7 @@ export function presentation(r: Result): Visual | undefined {
   if (r.action === 'city.look' || r.action === 'city.travel' || (r.action==='police.patrol'&&d.arrested)) {
     if (typeof d.districtSlug === 'string' && typeof d.district === 'string') v.district = { slug: d.districtSlug, name: d.district };
     v.primary = find('district', d.districtSlug ?? d.district);
+    if(r.action==='city.look')v.people=(d.people??[]).map((p:any)=>({name:p.name,npc:p.is_npc===true,job:p.title??undefined}));
   } else if (r.action === 'city.map') {
     const here = (d.districts ?? []).find((x: any) => x.here);
     if (here) { v.district = { slug: here.slug, name: here.name }; v.primary = find('district', here.slug); }
@@ -36,6 +40,8 @@ export function presentation(r: Result): Visual | undefined {
     v.subjects = (d.jobs ?? []).map((j: any) => find('job', j.key)).filter(Boolean);
   } else if (r.action === 'hustle.list') {
     if(typeof d.districtSlug==='string'&&typeof d.district==='string')v.district={slug:d.districtSlug,name:d.district};
+    v.missions=(d.missions??[]).map((m:any)=>({code:Number(m.code),title:m.title,boss:m.boss,reward:Number(m.reward),xp:Number(m.xp),status:m.status,here:m.here===true,bossSlug:m.bossSlug??undefined,dropSlug:m.dropSlug??undefined,dropAt:m.dropAt??undefined,item:m.item??undefined,quantity:Number(m.quantity)}));
+    v.nearbyGigs=(d.nearby??[]).map((g:any)=>({name:g.name,slug:g.slug,count:Number(g.count)}));
     v.subjects = (d.missions ?? []).map((m: any) => find('mission', m.title) ?? find('npc', m.boss)).filter(Boolean);
   } else {
     const action = r.action.split('.')[0];
@@ -45,5 +51,5 @@ export function presentation(r: Result): Visual | undefined {
     if (action === 'heist') v.primary = find('business', d.bank);
     if (action === 'bank') v.primary = find('business', 'bank');
   }
-  return v.district || v.primary || v.subjects || v.goods ? v : undefined;
+  return v.district || v.primary || v.subjects || v.goods || v.people || v.missions || v.nearbyGigs ? v : undefined;
 }

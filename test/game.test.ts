@@ -75,6 +75,7 @@ test('gig boards cap available offers per actual NPC district and travel reveals
   assert.doesNotMatch(board,/#\d+ Downtown Dispatch/);
   await ok('alice','?go downtown',/Downtown/);await ok('alice','?hustle',/Downtown Dispatch/);
   await rest();await ok('alice','?go market',/Little Italy/);
+  await rest(); // don't leave travel cooldown in the next scenario
 });
 
 test('grower migration backfills existing city seed stock using stable IDs', async () => {
@@ -473,4 +474,46 @@ test('city power: migration, XP standings, one event claim and secret weekly bal
   assert.match(board,/City power rankings/);
   assert.doesNotMatch(board,/Wallet|Bank|Voter Ben.*voted/);
   assert.match(await say('power-candidate','?election'),/Mayor: Vacant/);
+});
+
+test('real jail history escalates, expires, preserves bail price, releases once, and ignores old convictions',async()=>{
+  const {jail}=await import('../src/handlers/crime.ts');
+  const {transaction}=await import('../src/db.ts');
+  const {lockWorld}=await import('../src/engine.ts');
+  const {DEFAULTS}=await import('../src/config.ts');
+  await ok('recidivist','?join Recidivist',/Welcome/);
+  const id=await idOf('Recidivist');
+  await fund('Recidivist',2000);
+  await q(`UPDATE worlds SET config='{"rateLimitMax":100000,"npcCrimeChance":0,"npcArrestChance":0}' WHERE id=$1`,[world]);
+  const arrest=()=>transaction(pool,async db=>{
+    await lockWorld(db,world);
+    const c=(await db.query('SELECT * FROM characters WHERE id=$1',[id])).rows[0];
+    return jail({db,config:DEFAULTS,rng:win,requestId:uuid()},c,null,null,'caught_in_act');
+  });
+  const expire=()=>q(`UPDATE jail_records SET started_at=now()-interval '1 hour',release_at=now()-interval '1 second' WHERE character_id=$1 AND status='incarcerated'`,[id]);
+  const first=await arrest();assert.equal(first.seconds,90);
+  await assert.rejects(arrest(),{code:'IN_JAIL'});
+  await ok('recidivist','?me',/Jail: \d+s left · Bail 150/);
+  await ok('recidivist','?go downtown',/in jail.*Bail 150/);
+  // A bail payment counts as a prior offence; duplicate request cannot pay twice.
+  const b=uuid();const cash=await money('Recidivist');
+  assert.equal(await say('recidivist','?bail',win,b),await say('recidivist','?bail',win,b));
+  assert.equal(cash-await money('Recidivist'),150);
+  const second=await arrest();assert.equal(second.seconds,135);assert.equal(second.bailCost,300);
+  // The new stored price does not change with subsequent config edits.
+  await q(`UPDATE worlds SET config='{"rateLimitMax":100000,"bailPerStar":999,"npcCrimeChance":0,"npcArrestChance":0}' WHERE id=$1`,[world]);
+  await ok('recidivist','?me',/Bail 300/);
+  await expire();const before=await money('Recidivist');
+  await ok('recidivist','?bail',/No bail charged/);assert.equal(await money('Recidivist'),before);
+  const third=await arrest();assert.equal(third.seconds,180);
+  await expire();await ok('recidivist','?me',/Level 1/);
+  assert.equal((await q('SELECT status FROM characters WHERE id=$1',[id]))[0].status,'active');
+  // Both historic arrests and jail records were updated; no duplicate release event.
+  assert.equal((await q(`SELECT count(*)::int n FROM arrests WHERE character_id=$1 AND status='released'`,[id]))[0].n,3);
+  await q(`UPDATE jail_records SET started_at=now()-interval '8 days' WHERE character_id=$1`,[id]);
+  assert.equal((await arrest()).seconds,90);
+  await expire();await tick(pool,world,{rng:lose,simulateNpc:false});
+  assert.equal((await q('SELECT status FROM characters WHERE id=$1',[id]))[0].status,'active');
+  await pool.query(readFileSync(new URL('../db/010_repeat_sentences.sql',import.meta.url),'utf8'));
+  assert.equal((await q(`SELECT count(*)::int n FROM jail_records WHERE character_id=$1 AND bail_minor IS NULL`,[id]))[0].n,0);
 });

@@ -1,3 +1,4 @@
+import { sentenceFor, jailStatus } from '../sentencing.ts';
 import { renderCommandText } from '../command-text.ts';
 // Fights, theft, police work and bank heists.
 import { GameError } from '../errors.ts';
@@ -150,25 +151,31 @@ export async function search(ctx: Ctx, p: Params) {
 
 // Shared by player officers, NPC police and failed heists.
 export async function jail(w: World, suspect: Character, caseId: string | null, officerId: string | null, reason: string, officerName?:string) {
+  // Both NPC and player arrests share one world-locked path.
+  const claimed=await one(w.db,`UPDATE characters SET status='jailed' WHERE id=$1 AND status='active' RETURNING id`,[suspect.id]);
+  if(!claimed)throw new GameError('IN_JAIL');
+  const history=await one(w.db,`SELECT count(*) AS n FROM jail_records j LEFT JOIN arrests a ON a.id=j.arrest_id
+    WHERE j.character_id=$1 AND j.status='released' AND a.status IS DISTINCT FROM 'dismissed'
+      AND j.started_at>=clock_timestamp()-make_interval(days=>$2::int)`,[suspect.id,Math.max(0,Math.floor(w.config.jailRepeatWindowDays))]);
   const level = Math.max(1, await stars(w, suspect.id));
   const seized = await confiscate(w, suspect.id, true);
   await w.db.query(`UPDATE licences SET status='revoked', revoked_at=now() WHERE character_id=$1 AND status='active'`, [suspect.id]);
-  const seconds = (level + seized.length) * w.config.jailSecondsPerStar;
+  const sentence = sentenceFor(level,seized.length,Number(history.n),w.config);
+  const {seconds,bailCost,priorOffences}=sentence;
   const cash = await balance(w, suspect.world_id, wallet(suspect.id));
   const fine = Math.min(cash, level * w.config.finePerStar);
   const arrest = await one(w.db,
     `INSERT INTO arrests(case_id, character_id, officer_id, reason_code) VALUES ($1,$2,$3,$4) RETURNING id`,
     [caseId, suspect.id, officerId, reason]);
-  await w.db.query(`INSERT INTO jail_records(arrest_id, character_id, sentence_seconds, release_at)
-    VALUES ($1,$2,$3,now()+make_interval(secs => $3::int))`, [arrest.id, suspect.id, seconds]);
-  await w.db.query(`UPDATE characters SET status='jailed' WHERE id=$1`, [suspect.id]);
+  await w.db.query(`INSERT INTO jail_records(arrest_id, character_id, sentence_seconds, release_at, bail_minor, prior_offences)
+    VALUES ($1,$2,$3::int,now()+make_interval(secs => $3::int),$4,$5)`, [arrest.id, suspect.id, seconds,bailCost,priorOffences]);
   await w.db.query(`UPDATE wanted_status SET heat_score=0, wanted_stars=0, updated_at=now() WHERE character_id=$1`, [suspect.id]);
   await w.db.query(`UPDATE police_cases SET status='closed', closed_at=now() WHERE status IN ('open','active')
     AND id IN (SELECT case_id FROM police_case_suspects WHERE character_id=$1)`, [suspect.id]);
   await transfer(w, suspect.world_id, 'police.fine', wallet(suspect.id), system('fines'), fine);
   await emit(w, suspect, 'police.arrest.completed', `🚔 ${suspect.name} was arrested${officerName?' by '+officerName:''}: ${seconds}s in jail`, 'public');
-  await emit(w,suspect,'police.arrest.details',`🚔 Fined ${fine}${seized.length ? `, lost ${seized.join(', ')}` : ''}`);
-  return { suspect: suspect.name, seconds, fine };
+  await emit(w,suspect,'police.arrest.details',`🚔 Fined ${fine}${seized.length ? `, lost ${seized.join(', ')}` : ''} · ${seconds}s sentence · Bail ${bailCost}${priorOffences ? ' · Repeat offence (+'+Math.round((sentence.multiplier-1)*100)+'%)':''}`);
+  return { suspect: suspect.name, seconds, fine, priorOffences, bailCost };
 }
 
 export async function arrest(ctx: Ctx, p: Params) {
@@ -191,15 +198,18 @@ export async function arrest(ctx: Ctx, p: Params) {
 export async function bail(ctx: Ctx) {
   const c = ctx.character;
   if (c.status !== 'jailed') throw new GameError('NOT_JAILED');
-  const record = await one(ctx.db, `SELECT id, sentence_seconds FROM jail_records WHERE character_id=$1 AND status='incarcerated'`, [c.id]);
-  const cost = Math.max(1, Math.ceil(record.sentence_seconds / ctx.config.jailSecondsPerStar)) * ctx.config.bailPerStar;
+  const record = await jailStatus(ctx,c.id);
+  if (!record) throw new GameError('NOT_JAILED');
+  const cost = record.remainingSeconds===0 ? 0 : record.bailCost;
   const account = { kind: 'bank' as const, key: c.id };
   const source = (await balance(ctx, c.world_id, account)) >= cost ? account : wallet(c.id);
   await transfer(ctx, c.world_id, 'police.bail', source, system('fines'), cost);
-  await ctx.db.query(`UPDATE jail_records SET status='released', released_at=now() WHERE id=$1`, [record.id]);
+  await ctx.db.query(`WITH done AS (UPDATE jail_records SET status='released', released_at=clock_timestamp()
+    WHERE id=$1 RETURNING arrest_id) UPDATE arrests SET status='released' WHERE id IN (SELECT arrest_id FROM done) AND status='active'`, [record.id]);
   await ctx.db.query(`UPDATE characters SET status='active' WHERE id=$1`, [c.id]);
   await audit(ctx, c, 'police.bail', record.id, { cost });
-  return { cost };
+  await emit(ctx,c,'police.released','🔓 You are out of jail');
+  return { cost, expired:record.remainingSeconds===0 };
 }
 
 // ---- bank heist: ?heist plan -> others ?heist join -> planner ?heist go ----

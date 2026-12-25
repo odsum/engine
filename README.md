@@ -1,10 +1,12 @@
-# NSSGames — HU$TLE city engine
+# NSSGames — HU$TLE City engine
 
 A persistent multiplayer text RPG. The Node.js engine owns the game rules, database,
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.17.10** and adds dealer career skills and virtual grow plots.
+This edition pairs with DAYZVIEW **0.17.20**.
+
+![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
 
 ## 1. Choose how to play
 
@@ -417,3 +419,57 @@ NPC patrol suspicion updates now use explicit integer parameter types.
 
 Back up the database and restart the engine normally. Migration
 `db/009_district_gigs.sql` adds templates to existing cities without a reset.
+
+
+## 0.17.20 — HU$TLE City
+
+The matching DAYZVIEW client uses the new HU$TLE City splash and wordmark.
+The engine now exposes structured local people, gig details and remote district
+counts so the player panel can refresh its live board after actions.
+
+### Sentencing and repeat offences
+
+Migration `db/010_repeat_sentences.sql` keeps existing sentences, records
+the bail amount at sentencing, and tracks recent offences. Back up the database
+and restart the engine normally; the migration runs automatically.
+
+| Setting (world configuration) | Default |
+| --- | --- |
+| `jailSecondsPerStar` | 90 seconds |
+| `jailRepeatWindowDays` | 7 days |
+| `jailRepeatPercent` | 50% additional base time per prior offence |
+| `jailRepeatMaxSteps` | 3 prior offences |
+| `jailMaxSeconds` | 1200 seconds (20 minutes) |
+
+A one-star arrest without contraband lasts 90, 135, 180 or 225 seconds
+depending on recent prior offences. More stars and confiscated item types
+increase the base sentence; the configured cap bounds it. Bail counts as a
+completed sentence for repeat-offender history, and its price is fixed when
+the sentence starts. Expired records release the character during a game
+request or the heartbeat, without requiring a reload or another bail payment.
+Existing world-specific overrides are respected.
+
+### Deep acceptance test
+
+Run the standard suite against an isolated PostgreSQL instance using a database
+role permitted to create/drop test databases. Do **not** point it at production.
+
+```sh
+npm ci
+PGHOST=127.0.0.1 PGPORT=5432 PGUSER=your_test_role npm test
+```
+
+The optional browser test also loads the matching DAYZVIEW source and uses
+Playwright with a Chromium executable. It exercises the real HTTP engine and
+database from the real panel scripts, simulating only Chrome's extension APIs:
+
+```sh
+DAYZVIEW_SOURCE=/path/to/dayzview \
+DAYZVIEW_TEST_CHROMIUM=/path/to/chromium \
+PGHOST=127.0.0.1 PGPORT=5432 PGUSER=your_test_role npm test
+```
+
+Playwright must be available to Node's module resolver; install it in the test
+environment if needed. The acceptance test uses accelerated cooldown/rate
+settings in its isolated world; the standard suite covers the real rate limits
+and gameplay constraints.

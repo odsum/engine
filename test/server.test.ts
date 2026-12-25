@@ -100,3 +100,103 @@ test('bot-only players join the shared world, reserve their account and receive 
   assert.equal((await enter('botville',host)).body.joined,true);
   assert.match(await say('botville',host,'?me'),/Operator/);
 });
+
+// Optional cross-repository acceptance test: real Chromium DOM + real DAYZVIEW
+// background transport + real HTTP engine + PostgreSQL. Only Chrome's host APIs
+// are simulated; the native chat site is not contacted.
+test('browser panel end-to-end: live district, roster, local gigs, work, bank, jail and responsive tabs',
+  {skip:!process.env.DAYZVIEW_TEST_CHROMIUM||!process.env.DAYZVIEW_SOURCE,timeout:90000},async()=>{
+  const {createRequire}=await import('node:module');
+  const {readFileSync,existsSync}=await import('node:fs');
+  const {resolve,extname}=await import('node:path');
+  const {createContext,runInContext}=await import('node:vm');
+  const require=createRequire(import.meta.url);
+  const {chromium}=require('playwright');
+  const root=resolve(process.env.DAYZVIEW_SOURCE!);
+  const token=await claim('panelhero');
+  const room='panelcity';
+  await enter(room,token);
+  await say(room,token,'?join PanelHero');
+  await pool.query("UPDATE worlds SET config=config||'{}'::jsonb||'{\"rateLimitMax\":1000,\"travelCooldownSeconds\":0,\"gigCooldownSeconds\":0}'::jsonb");
+  const cfg:any={enabled:true,botEnabled:false,serverUrl:base,prefix:'!!'};
+  const seat:any={room,url:base+'/v1/rooms/'+room,token,username:'panelhero',city:room,enteredAt:Date.now()-100};
+  const session:any={'tab:1':seat,'log:1':[]};
+  const tab={id:1,url:'https://stumblechat.com/room/'+room};
+  const get=(store:any,key:any)=>key==null?{...store}:typeof key==='string'?{[key]:store[key]}:Array.isArray(key)?Object.fromEntries(key.map(k=>[k,store[k]])):{...key,...Object.fromEntries(Object.keys(key).filter(k=>k in store).map(k=>[k,store[k]]))};
+  const listener={addListener(){}};
+  const store=(s:any)=>({get:async(k:any)=>structuredClone(get(s,k)),set:async(v:any)=>Object.assign(s,structuredClone(v)),remove:async(k:any)=>delete s[k]});
+  const chrome={runtime:{id:'fixture',getURL:(f:string)=>'chrome-extension://fixture/'+f},storage:{local:store(cfg),session:store(session)},tabs:{get:async()=>tab,query:async()=>[tab],sendMessage:async()=>{},onRemoved:listener,onUpdated:listener}};
+  const vm=createContext({chrome,DZVMode:require(resolve(root,'mode.js')),fetch,crypto,AbortSignal,URL,console,setTimeout,clearTimeout,setInterval,clearInterval});
+  runInContext(readFileSync(resolve(root,'engine.js'),'utf8')+'\nglobalThis.request=engineRequest;globalThis.summary=playerSummary;',vm);
+  const sender={id:'fixture',url:chrome.runtime.getURL('sidepanel.html')};
+  const browser=await chromium.launch({headless:true,executablePath:process.env.DAYZVIEW_TEST_CHROMIUM,args:['--no-sandbox']});
+  try{
+    const page=await browser.newPage({viewport:{width:360,height:900}});page.setDefaultTimeout(12000);
+    const errors:string[]=[];page.on('pageerror',(e:Error)=>errors.push(e.message));
+    const commands:string[]=[];
+    await page.exposeFunction('fixtureGet',(area:string,key:any)=>get(area==='local'?cfg:session,key));
+    await page.exposeFunction('fixtureSend',async(message:any)=>{
+      if(message.op==='command')commands.push(message.payload.text);
+      return message.op==='player-summary'?vm.summary(message,sender):vm.request(message,sender);
+    });
+    await page.addInitScript(({tab}:any)=>{
+      const listener={addListener(){}};
+      (window as any).chrome={storage:{local:{get:(k:any)=>(window as any).fixtureGet('local',k)},session:{get:(k:any)=>(window as any).fixtureGet('session',k)},onChanged:listener},tabs:{query:async()=>[tab],onActivated:listener,onUpdated:listener},runtime:{getURL:(f:string)=>'https://fixture.test/'+f,sendMessage:(m:any)=>(window as any).fixtureSend(m)}};
+    },{tab});
+    const types:any={'.html':'text/html','.js':'application/javascript','.css':'text/css','.webp':'image/webp','.png':'image/png'};
+    await page.route('https://fixture.test/**',async(route:any)=>{
+      const file=resolve(root,'.'+new URL(route.request().url()).pathname);
+      if(!file.startsWith(root+'/')||!existsSync(file))return route.fulfill({status:404,body:'Missing'});
+      let body:any=readFileSync(file);
+      // Simulate the extension origin for local image URLs, not game behavior.
+      if(file.endsWith('/visuals.js'))body=body.toString().replaceAll("location.protocol === 'chrome-extension:'","location.hostname === 'fixture.test'");
+      return route.fulfill({contentType:types[extname(file)]??'application/octet-stream',body});
+    });
+    await page.goto('https://fixture.test/sidepanel.html');
+    await page.waitForFunction(()=>document.querySelector('#player-summary')?.textContent?.includes('Bank')&&document.querySelector('#where')?.textContent!=='Unknown turf');
+    await page.locator('[data-tab="People"]').click();
+    await page.waitForFunction(()=>document.querySelector('main')?.textContent?.includes('People in')&&document.querySelector('main [data-cmd^="talk "]'));
+    await page.locator('[data-tab="Jobs"]').click();
+    await page.waitForFunction(()=>document.querySelector('.mission-grid [data-cmd^="gig "]'));
+    const first=await page.locator('.mission-grid [data-cmd^="gig "]').first().getAttribute('data-cmd');
+    const target=page.locator('[data-cmd="'+first+'"]');
+    // One rapid double-click should submit just one action; automatic refresh is silent.
+    await target.evaluate((button:any)=>{button.click();button.click();});
+    await page.waitForFunction((first:string)=>!document.querySelector('.mission-grid [data-cmd="'+first+'"]')&&document.querySelector('#reply')?.textContent?.toLowerCase().includes('gig'),first,{timeout:8000}).catch(async (e:Error)=>{throw new Error(e.message+'; reply='+await page.locator('#reply').innerText()+'; commands='+commands.join(','));});
+    assert.equal(commands.filter(c=>c==='?'+first).length,1);
+    await page.locator('[data-cmd="apply courier"]').click();
+    await page.waitForFunction(()=>document.querySelector('#reply')?.textContent?.includes('You are now'));
+    await page.locator('[data-cmd="work"]').click();
+    await page.waitForFunction(()=>document.querySelector('#reply')?.textContent?.includes('Shift done'));
+    await page.locator('[data-tab="Market"]').click();
+    await page.locator('[data-cmd="shop"]').click();
+    await page.waitForFunction(()=>document.querySelector('main')?.textContent?.includes('Last server inventory snapshot'));
+    const destination=(await page.locator('#where').textContent())==='Little Italy'?{slug:'downtown',name:'Downtown'}:{slug:'market',name:'Little Italy'};
+    await page.locator('#map [data-cmd="go '+destination.slug+'"]').click();
+    await page.waitForFunction((name:string)=>document.querySelector('#where')?.textContent===name&&document.querySelector('main')?.textContent?.includes('Last server inventory snapshot'),destination.name);
+    await page.locator('[data-tab="You"]').click();
+    await page.locator('[data-cmd="deposit 50"]').click();
+    await page.waitForFunction(()=>document.querySelector('#player-summary .bank')?.textContent?.includes('$50'));
+    // Real persisted jail state, and real release on the next player query.
+    const char=await pool.query("SELECT c.id FROM characters c WHERE c.name='PanelHero'");
+    const id=char.rows[0].id;
+    await pool.query("UPDATE characters SET status='jailed' WHERE id=$1",[id]);
+    await pool.query("INSERT INTO jail_records(character_id,sentence_seconds,release_at,status,bail_minor,prior_offences) VALUES($1,135,now()+interval '135 seconds','incarcerated',300,1)",[id]);
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('.jail-hud')?.textContent?.includes('Repeat offence'),null,{timeout:20000});
+    assert.match(await page.locator('.jail-hud').innerText(),/Bail \$300/);
+    for(const width of [280,360,520]){
+      await page.setViewportSize({width,height:900});
+      for(const name of ['Streets','Jobs','Power','Market','People','You','Wire']){
+        await page.locator('[data-tab="'+name+'"]').click();
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,width+' '+name);
+        assert.ok(await page.locator('nav').isVisible());
+      }
+    }
+    assert.deepEqual(errors,[]);
+    console.log('Browser verified at 280/360/520 pixels; actual HTTP commands:',commands.join(', '));
+    await pool.query("UPDATE jail_records SET started_at=now()-interval '136 seconds',release_at=now()-interval '1 second' WHERE character_id=$1",[id]);
+    assert.doesNotMatch(await say(room,token,'?me'),/in jail/);
+    assert.ok(commands.includes('?hustle')&&commands.includes('?go '+destination.slug)&&commands.includes('?deposit 50'));
+  }finally{await browser.close();}
+});

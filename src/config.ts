@@ -6,7 +6,7 @@ export const DEFAULTS = {
   crimeCooldownSeconds: 60, crimeRewardCooldownSeconds: 120, investigateCooldownSeconds: 30, heistCooldownSeconds: 900,
   rateLimitMax: 8, rateLimitWindowSeconds: 10,
   mugChance: 0.55, stealChance: 0.6, witnessChance: 0.6,
-  arrestSuspicion: 50, jailSecondsPerStar: 60, finePerStar: 50, bailPerStar: 150, arrestBounty: 100,
+  arrestSuspicion: 50, jailSecondsPerStar: 90, jailRepeatWindowDays: 7, jailRepeatPercent: 50, jailRepeatMaxSteps: 3, jailMaxSeconds: 1200, finePerStar: 50, bailPerStar: 150, arrestBounty: 100,
   heatDecayPerMinute: 3, npcCrimeChance: 0.55, npcArrestChance: 0.35,
   heistBaseChance: 0.35, heistPerCrew: 0.12, heistMaxCrew: 4,
   crewCreateCost: 500,
