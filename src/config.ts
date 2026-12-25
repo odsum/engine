@@ -7,9 +7,12 @@ export const DEFAULTS = {
   rateLimitMax: 8, rateLimitWindowSeconds: 10,
   mugChance: 0.55, stealChance: 0.6, witnessChance: 0.6,
   arrestSuspicion: 50, jailSecondsPerStar: 60, finePerStar: 50, bailPerStar: 150, arrestBounty: 100,
-  heatDecayPerMinute: 3, npcCrimeChance: 0.25, npcArrestChance: 0.2,
+  heatDecayPerMinute: 3, npcCrimeChance: 0.55, npcArrestChance: 0.35,
   heistBaseChance: 0.35, heistPerCrew: 0.12, heistMaxCrew: 4,
   crewCreateCost: 500,
+  gigCooldownSeconds: 90, careerSkillXp: 12,
+  npcCycleSeconds: 60, npcRecentSeconds: 300, npcNewPlayerGraceSeconds: 180,
+  npcVictimCooldownSeconds: 600, npcPlayerTargetChance: 0.35, npcLossCap: 20, npcLossPercent: 10,
   substancesEnabled: true, effectSeconds: 900, comedownSeconds: 300, carryLimit: 10, stashLimit: 50,
   demandPerHour: 10, licenceCost: 300, growCycleSeconds: 600,
 };

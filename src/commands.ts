@@ -6,6 +6,7 @@ import * as crew from './handlers/crew.ts';
 import * as gear from './handlers/gear.ts';
 import * as street from './handlers/street.ts';
 import * as growing from './handlers/growing.ts';
+import { talk, news } from './handlers/social.ts';
 import { skills } from './skills.ts';
 import type { Ctx, Params } from './core.ts';
 import type { Config } from './config.ts';
@@ -28,11 +29,14 @@ function def(usage: string, name: string, description: string, type: 'query' | '
 }
 
 export const COMMANDS: Command[] = [
-  def('help', 'help.get', 'List commands', 'query', async () => ({
+  def('help', 'help.get', 'Quick start guide', 'query', async () => ({})),
+  def('help full', 'help.full', 'List commands', 'query', async () => ({
     commands: COMMANDS.map((c) => `?${c.aliases[0]}${Object.entries(c.parameters).map(([k, r]) => r.optional ? ` [${k}]` : ` <${k}>`).join('')}`) })),
   def('profile|me', 'profile.get', 'Your character', 'query', city.profile),
   def('inventory|inv|bag|bags', 'inventory.list', 'Your items', 'query', city.inventory),
   def('map', 'city.map', 'Districts', 'query', city.map),
+  def('news', 'city.news', 'Recent city news', 'query', news),
+  def('talk', 'npc.talk', 'Talk to a local NPC', 'query', talk, { target: str }),
   def('look', 'city.look', 'Who and what is here', 'query', city.look),
   def('travel|go', 'city.travel', 'Move district', 'mutation', city.travel, { district: str }, { cooldownKey: 'travelCooldownSeconds' }),
   def('shop', 'shop.list', 'Goods here', 'query', city.shop),
@@ -53,6 +57,7 @@ export const COMMANDS: Command[] = [
   def('deal', 'street.deal', 'Sell on the street (dealers)', 'mutation', street.deal, { item: str, quantity: qty }),
   def('skills', 'skills.list', 'Your skill levels', 'query', skills),
   def('grow|grow status', 'grow.list', 'Your virtual grow plots', 'query', growing.list),
+  def('grow start', 'grow.start', 'Buy missing game seeds and plant', 'mutation', growing.start, { quantity: num }),
   def('plant|grow plant', 'grow.plant', 'Start game grow plots', 'mutation', growing.plant, { quantity: num }),
   def('harvest|grow harvest', 'grow.harvest', 'Collect a ready game plot', 'mutation', growing.harvest, { plot: num }),
   def('grow abandon', 'grow.abandon', 'Discard one of your game plots', 'mutation', growing.abandon, { plot: num }),
@@ -65,6 +70,7 @@ export const COMMANDS: Command[] = [
   def('work', 'job.work', 'Work a shift', 'mutation', jobs.work, {}, { cooldownKey: 'workCooldownSeconds' }),
   def('quit', 'job.quit', 'Leave your job', 'mutation', jobs.quit),
   def('hustle|hustle list', 'hustle.list', 'Missions', 'query', hustle.list),
+  def('gig|hustle run', 'hustle.quick', 'Finish a city gig in one action (buys missing goods)', 'mutation', hustle.quick, { mission_id: num }, { cooldownKey: 'gigCooldownSeconds' }),
   def('hustle accept|accept', 'hustle.accept', 'Accept a mission', 'mutation', hustle.accept, { mission_id: num }, { cooldownKey: 'acceptCooldownSeconds' }),
   def('hustle complete|deliver', 'hustle.complete', 'Complete a mission', 'mutation', hustle.complete, { mission_id: num }),
   def('fight', 'crime.fight', 'Attack someone here', 'mutation', crime.fight, { target: str }, { cooldownKey: 'crimeCooldownSeconds' }),
@@ -76,6 +82,7 @@ export const COMMANDS: Command[] = [
   def('bail', 'police.bail', 'Pay your way out of jail', 'mutation', crime.bail, {}, { allowedStates: ['jailed', 'active'] }),
   def('cases', 'police.cases', 'Open cases (police)', 'mutation', crime.cases),
   def('investigate', 'police.investigate', 'Work a case (police)', 'mutation', crime.investigate, { case_id: num }, { cooldownKey: 'investigateCooldownSeconds' }),
+  def('patrol', 'police.patrol', 'Follow up a case (police)', 'mutation', crime.patrol, { case_id: num }, { cooldownKey: 'investigateCooldownSeconds' }),
   def('arrest', 'police.arrest', 'Arrest someone here (police)', 'mutation', crime.arrest, { target: str }),
   def('crew create', 'crew.create', 'Found a crew', 'mutation', crew.create, { name: str }),
   def('crew invite', 'crew.invite', 'Invite a player', 'mutation', crew.invite, { player: str }),

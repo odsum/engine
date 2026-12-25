@@ -4,7 +4,7 @@ import { parse } from './commands.ts';
 import type { Reply } from './chat.ts';
 
 const PUBLIC = new Set([
-  'city.map','city.look','city.travel','shop.list','job.list','job.apply','job.quit',
+  'city.news','city.map','city.look','city.travel','shop.list','job.list','job.apply','job.quit',
   'street.prices','hustle.accept',
 ]);
 

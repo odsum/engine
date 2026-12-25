@@ -1,8 +1,9 @@
 // Fights, theft, police work and bank heists.
 import { GameError } from '../errors.ts';
-import { one, all, emit, audit, between, addHeat, stars, balance, transfer, addItem, grantXp, findHere, isOfficer,
+import { one, all, emit, audit, between, addHeat, stars, balance, transfer, addItem, grantXp, findHere, isOfficer, npcPocket,
   system, wallet, type Ctx, type World, type Params, type Character } from '../core.ts';
 import { gear, wear, confiscate, settleEffects } from '../gear.ts';
+import { learn } from '../skills.ts';
 
 async function civilian(ctx: Ctx) {
   if (await isOfficer(ctx, ctx.character.id)) throw new GameError('OFFICERS_CANNOT');
@@ -10,10 +11,10 @@ async function civilian(ctx: Ctx) {
 
 // Every crime leaves a record. A witness also opens a case against the suspect.
 export async function recordCrime(w: World, c: Character, type: 'fight' | 'theft' | 'bank_robbery' | 'other',
-  outcome: string, heat: number, witnessed: boolean) {
+  outcome: string, heat: number, witnessed: boolean, victimId?:string) {
   const crime = await one(w.db,
-    `INSERT INTO crime_records(world_id, city_id, district_id, primary_character_id, crime_type, outcome, heat_added)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [c.world_id, c.city_id, c.district_id, c.id, type, outcome, heat]);
+    `INSERT INTO crime_records(world_id, city_id, district_id, primary_character_id, crime_type, outcome, heat_added, metadata)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [c.world_id, c.city_id, c.district_id, c.id, type, outcome, heat, victimId?{victimCharacterId:victimId}:{}]);
   if (witnessed) {
     const k = await one(w.db,
       `INSERT INTO police_cases(world_id, city_id, department_id, crime_record_id, case_type)
@@ -42,7 +43,7 @@ export async function fight(ctx: Ctx, p: Params) {
   await wear(ctx, c.id);
   await wear(ctx, t.id);
   // Gunfire is always noticed.
-  await recordCrime(ctx, c, 'fight', won ? 'success' : 'failed', me.firearm ? 23 : 8, me.firearm || ctx.rng() < ctx.config.witnessChance);
+  await recordCrime(ctx, c, 'fight', won ? 'success' : 'failed', me.firearm ? 23 : 8, me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
   const xp = won ? await grantXp(ctx, c.id, 15) : {};
   await emit(ctx, c, 'crime.fight', `🥊 ${c.name} attacked ${t.name} and ${won ? 'won' : 'lost'}`, 'public');
   return { target: t.name, won, damage, weapons: me.items, ...xp };
@@ -55,13 +56,13 @@ export async function mug(ctx: Ctx, p: Params) {
   const won = ctx.rng() < ctx.config.mugChance + me.attack * 0.01;
   let loot = 0;
   if (won) {
-    // NPC pockets are refilled from the system; players only lose what they carry.
-    const cash = t.is_npc ? between(ctx.rng, 20, 80) : await balance(ctx, c.world_id, wallet(t.id));
+    // Both NPCs and players lose only their actual wallet balance.
+    const cash = t.is_npc ? await npcPocket(ctx,t) : await balance(ctx, c.world_id, wallet(t.id));
     loot = Math.min(cash, between(ctx.rng, 20, 80));
-    await transfer(ctx, c.world_id, 'crime.mug', t.is_npc ? system('npc_cash') : wallet(t.id), wallet(c.id), loot);
+    await transfer(ctx, c.world_id, 'crime.mug', wallet(t.id), wallet(c.id), loot);
     if (!t.is_npc) await emit(ctx, t, 'crime.mugged', `😠 ${c.name} mugged you for ${loot}. Keep cash in the bank!`);
   }
-  await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance);
+  await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
   return { target: t.name, won, loot };
 }
 
@@ -96,7 +97,7 @@ export async function cases(ctx: Ctx) {
     `SELECT k.code, k.case_type AS type, c.name AS suspect, s.suspicion_score AS suspicion, d.name AS "lastSeen"
      FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id JOIN characters c ON c.id=s.character_id
      JOIN districts d ON d.id=c.district_id
-     WHERE k.city_id=$1 AND k.status IN ('open','active') AND c.id<>$2 ORDER BY s.suspicion_score DESC, k.code DESC LIMIT 8`,
+     WHERE k.city_id=$1 AND c.city_id=$1 AND c.status='active' AND k.status IN ('open','active') AND s.status<>'cleared' AND c.id<>$2 ORDER BY s.suspicion_score DESC, k.code DESC LIMIT 8`,
     [ctx.character.city_id, ctx.character.id]) };
 }
 
@@ -105,7 +106,7 @@ export async function investigate(ctx: Ctx, p: Params) {
   const k = await one(ctx.db,
     `SELECT k.id, k.code, s.character_id, s.suspicion_score, c.name FROM police_cases k
      JOIN police_case_suspects s ON s.case_id=k.id JOIN characters c ON c.id=s.character_id
-     WHERE k.code=$1 AND k.city_id=$2 AND k.status IN ('open','active') AND c.id<>$3`,
+     WHERE k.code=$1 AND k.city_id=$2 AND c.city_id=$2 AND c.status='active' AND s.status<>'cleared' AND k.status IN ('open','active') AND c.id<>$3 ORDER BY s.suspicion_score DESC,c.id LIMIT 1`,
     [p.case_id, ctx.character.city_id, ctx.character.id]);
   if (!k) throw new GameError('CASE_NOT_FOUND');
   const suspicion = Math.min(100, k.suspicion_score + between(ctx.rng, 15, 35));
@@ -134,7 +135,7 @@ export async function search(ctx: Ctx, p: Params) {
 }
 
 // Shared by player officers, NPC police and failed heists.
-export async function jail(w: World, suspect: Character, caseId: string | null, officerId: string | null, reason: string) {
+export async function jail(w: World, suspect: Character, caseId: string | null, officerId: string | null, reason: string, officerName?:string) {
   const level = Math.max(1, await stars(w, suspect.id));
   const seized = await confiscate(w, suspect.id, true);
   await w.db.query(`UPDATE licences SET status='revoked', revoked_at=now() WHERE character_id=$1 AND status='active'`, [suspect.id]);
@@ -151,7 +152,7 @@ export async function jail(w: World, suspect: Character, caseId: string | null, 
   await w.db.query(`UPDATE police_cases SET status='closed', closed_at=now() WHERE status IN ('open','active')
     AND id IN (SELECT case_id FROM police_case_suspects WHERE character_id=$1)`, [suspect.id]);
   await transfer(w, suspect.world_id, 'police.fine', wallet(suspect.id), system('fines'), fine);
-  await emit(w, suspect, 'police.arrest.completed', `🚔 ${suspect.name} was arrested: ${seconds}s in jail`, 'public');
+  await emit(w, suspect, 'police.arrest.completed', `🚔 ${suspect.name} was arrested${officerName?' by '+officerName:''}: ${seconds}s in jail`, 'public');
   await emit(w,suspect,'police.arrest.details',`🚔 Fined ${fine}${seized.length ? `, lost ${seized.join(', ')}` : ''}`);
   return { suspect: suspect.name, seconds, fine };
 }
@@ -161,15 +162,16 @@ export async function arrest(ctx: Ctx, p: Params) {
   const t = await findHere(ctx, p.target);
   const k = await one(ctx.db,
     `SELECT k.id FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id
-     WHERE s.character_id=$1 AND k.status IN ('open','active') AND s.suspicion_score>=$2 ORDER BY s.suspicion_score DESC LIMIT 1`,
-    [t.id, ctx.config.arrestSuspicion]);
+     WHERE s.character_id=$1 AND k.status IN ('open','active') AND s.suspicion_score>=$2 AND s.status<>'cleared' AND k.city_id=$3 ORDER BY s.suspicion_score DESC LIMIT 1`,
+    [t.id, ctx.config.arrestSuspicion, ctx.character.city_id]);
   if (!k) throw new GameError('NOT_ENOUGH_EVIDENCE');
   const o = await one(ctx.db, `SELECT id FROM police_officers WHERE character_id=$1 AND status='active'`, [ctx.character.id]);
   const result = await jail(ctx, t, k.id, o.id, 'case');
   await transfer(ctx, ctx.character.world_id, 'police.bounty', system('payroll'), wallet(ctx.character.id), ctx.config.arrestBounty);
   const xp = await grantXp(ctx, ctx.character.id, 40, 2);
   await audit(ctx, ctx.character, 'police.arrest', t.id, result);
-  return { ...result, bounty: ctx.config.arrestBounty, ...xp };
+  const skill=await learn(ctx,'policing',ctx.config.careerSkillXp);
+  return { ...result, bounty: ctx.config.arrestBounty, skill, ...xp };
 }
 
 export async function bail(ctx: Ctx) {
@@ -285,4 +287,21 @@ export async function heistGo(ctx: Ctx) {
     [r.id, status, total, { roll, chance }]);
   await emit(ctx, c, 'bank.robbery.completed', `🏦 ${r.bank_name} heist: ${status.replaceAll('_', ' ')}, take ${total}`, 'public');
   return { bank: r.bank_name, status, total, crew: crew.map((m) => m.name) };
+}
+
+// A case-based police shortcut: investigate, follow the suspect within this city,
+// arrest only once evidence is high enough. No arbitrary cross-city arrest.
+export async function patrol(ctx:Ctx,p:Params) {
+  await officer(ctx);
+  const target=await one(ctx.db,`SELECT c.id,c.name,c.district_id,c.city_id,c.status FROM police_cases k
+    JOIN police_case_suspects s ON s.case_id=k.id JOIN characters c ON c.id=s.character_id
+    WHERE k.code=$1 AND k.city_id=$2 AND c.city_id=$2 AND c.id<>$3 AND c.status='active'
+    AND s.status<>'cleared' AND k.status IN ('open','active') ORDER BY s.suspicion_score DESC,c.id LIMIT 1`,[p.case_id,ctx.character.city_id,ctx.character.id]);
+  if(!target)throw new GameError('CASE_NOT_FOUND');
+  const progress=await investigate(ctx,p);
+  if(!progress.canArrest)return {...progress,arrested:false};
+  await ctx.db.query('UPDATE characters SET district_id=$2,updated_at=now() WHERE id=$1',[ctx.character.id,target.district_id]);
+  const result=await arrest({...ctx,character:{...ctx.character,district_id:target.district_id}},{target:target.name});
+  const district=await one(ctx.db,'SELECT slug,name FROM districts WHERE id=$1',[target.district_id]);
+  return {...progress,...result,arrested:true,district:district.name,districtSlug:district.slug};
 }

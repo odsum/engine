@@ -237,8 +237,7 @@ the player panel and Market, and a harvest shortcut for ready local plots.
 
 ## 7. More commands and game configuration
 
-Start with `?help`, `?look`, `?hustle`, `?accept <id>`, `?buy coffee 3`,
-`?go downtown`, `?deliver <id>`. Other systems: jobs and wages, bank and bag,
+Start with `?help`, `?jobs`, `?apply dj`, `?work`, or `?hustle` → `?gig <id>`. Manual accept, buy, travel and deliver remain optional. Other systems: jobs and wages, bank and bag,
 NPC and player police, wanted levels, jail and bail, crews and heists,
 weapon/equipment durability, licences, repairs and fictional item effects.
 Use `?help` for current commands and syntax.
@@ -302,3 +301,65 @@ npm test
 Run the DAYZVIEW tests in its own repo with `node --test tests/*.test.cjs`.
 For a live acceptance test, repeat the two-account host test in section 5
 and verify that private career commands do not appear in public chat.
+
+
+## Living city gameplay (DAYZVIEW 0.17.17)
+
+The first playable loops from the original urban-city blueprint are deliberately
+short. All money, skills, time and outcomes remain server-side. Examples use
+the engine's canonical `?`; DAYZVIEW translates the configured chat prefix.
+
+| Play style | Short loop |
+| --- | --- |
+| Employment | `?jobs` → `?apply dj` → `?work` (repeat after cooldown) |
+| Creative side gigs | `?hustle` → `?gig 42` (use the listed ID, not necessarily 42) |
+| NPC contacts | `?look` → `?talk Mama Rosalia` → `?gig ID` |
+| Police career | `?cases` → `?patrol ID` (follow up once more if evidence is initially insufficient) |
+| Virtual grow production | Once a dealer at the grow shop: `?grow start 1` → `?harvest ID` when ready → `?deal greenleaf QTY` |
+| City activity | `?news` (five recent public headlines); `?me`, `?skills` and `?bank` remain personal |
+
+**Gigs.** The shortcut reserves and completes a mission atomically, using held
+items first and buying only missing stock from an open business in the same
+city at its actual price. The character remains in their current district.
+It charges the real supply cost, rejects unprofitable or unavailable supplies,
+and preserves eligibility, inventory, dealer/police restrictions, the active
+mission cap, XP and exactly-once rewards. The default quick-gig cooldown is 90
+seconds. Full manual delivery is still supported. New item-free gigs:
+poster design, DJ set, local reporting, kitchen shift and tech support.
+
+**Careers and skills.** Club DJ, graphic designer, city reporter, kitchen chef,
+software developer and community medic join the existing job list. An
+application for a different eligible job automatically ends the previous job;
+failed applications keep it. Work and gigs grant persistent skill XP; shared
+skills survive career changes, unlock up to five levels, and give up to a 20%
+bonus on job wages. Police arrests also build policing skill. Growing and
+street trade retain their existing progression.
+
+**NPCs.** NPC crooks may move within a city and attempt to rob actual NPCs or
+players. Robberies use wallet-to-wallet ledger transfers and open police cases.
+NPC police investigate and arrest suspects, including NPC criminals; player
+officers may work the same cases. A public event names the incident, while
+the victim's exact loss and arrest details stay in private events. New players
+get three minutes of protection from random NPC robbery. Only players with
+recent successful game mutations (last five minutes) and current HTTP room
+presence are eligible for robbery; active room hosts and offline players are
+excluded. Police may pursue active suspected players irrespective of robbery
+protection. A victim gets ten minutes between NPC attempts. Loss is at most
+20 credits or 10% of wallet cash, whichever is lower. Banked money is never
+taken by an NPC robbery. NPC encounters are limited to one cycle per city per
+minute by default; simulation is scoped to active rooms. Existing world
+config can override `npcCycleSeconds`, `npcCrimeChance`, `npcArrestChance`,
+`npcPlayerTargetChance`, `npcRecentSeconds`, `npcNewPlayerGraceSeconds`,
+`npcVictimCooldownSeconds`, `npcLossCap`, `npcLossPercent`,
+`gigCooldownSeconds` and `careerSkillXp`.
+
+**Upgrade.** Back up PostgreSQL, then update the engine source and restart
+`npm run serve`. The new additive migration `db/007_living_city.sql`
+backfills jobs and gig templates in existing cities and adds activity timing;
+it does not reset characters, wallet balances, skills or plots. Restart
+DAYZVIEW on 0.17.17 as well. Tests: `npm test` requires a real PostgreSQL
+instance with permissions to create temporary test databases. Do not run
+tests against a production-only database account.
+
+The larger outline's property, business ownership, elections and stock-market
+systems are intentionally later work, to keep the current city loop easy to play.

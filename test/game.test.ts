@@ -9,6 +9,7 @@ import { handleMessage } from '../src/chat.ts';
 import { execute } from '../src/engine.ts';
 import { deliverEvents, type Delivery } from '../src/events.ts';
 import { COMMANDS } from '../src/commands.ts';
+import { MISSIONS } from '../src/content.ts';
 
 const name = `engine_test_${process.pid}`;
 const admin = new pg.Pool({ database: 'postgres' });
@@ -49,7 +50,7 @@ test('seeding and ticking twice changes nothing', async () => {
   const first = await count();
   await seed(pool); await tick(pool, world, { rng: lose });
   assert.deepEqual(await count(), first);
-  assert.equal(first.m, 12);
+  assert.equal(first.m, MISSIONS.length*2);
 });
 
 test('grower migration backfills existing city seed stock using stable IDs', async () => {
@@ -71,7 +72,8 @@ test('parsing, errors, help and NPC accounts', async () => {
   await ok('bob', '?join Other', /already/);
   await ok('carol', '?join alice', /taken/);
   await ok('carol', '?me', /join/);
-  await ok('alice', '?help', /\?heist plan/);
+  await ok('alice', '?help', /\?gig/);
+  await ok('alice', '?help full', /\?heist plan/);
   assert.equal(await handleMessage(pool, world, { provider: 'test', userId: 'alice', messageId: uuid(), text: 'hello all' }), null);
   const npc = stableId(world, 'npc-account', 'Vince "The Wrench"');
   const r = await execute(pool, { accountId: npc, worldId: world, input: '?me' });
@@ -162,8 +164,10 @@ test('crew and heist pay the whole take exactly once', async () => {
 
 test('NPCs commit crimes and patrols catch wanted players', async () => {
   await q(`UPDATE police_cases SET status='closed'`);
-  await tick(pool, world, { rng: win });
-  assert.ok((await q(`SELECT 1 FROM game_events WHERE event_type='npc.crime'`)).length >= 2);
+  await q('UPDATE cities SET npc_next_at=NULL');
+  const aliceAccount=(await q('SELECT account_id FROM characters WHERE id=$1',[await idOf('Alice')]))[0].account_id;
+  await tick(pool, world, { rng: win, activeAccountIds:[aliceAccount] });
+  assert.ok((await q(`SELECT 1 FROM game_events WHERE event_type='npc.crime'`)).length >= 1);
   assert.equal((await q(`SELECT status FROM characters WHERE id=$1`, [await idOf('Alice')]))[0].status, 'jailed');
 });
 
@@ -338,4 +342,71 @@ test('substance effects start once and crash once', async () => {
   await q(`UPDATE worlds SET config=config||'{"substancesEnabled":false}' WHERE id=$1`, [world]);
   await ok('eve', '?use neon', /are off/);
   assert.equal((await q('SELECT sum(amount_minor)::int AS n FROM transaction_entries'))[0].n, 0);
+});
+
+
+test('living city migration is idempotent and backfills old worlds',async()=>{
+  await q("DELETE FROM job_definitions WHERE job_key='designer'");
+  await q("DELETE FROM hustle_missions WHERE template_id IN (SELECT id FROM hustle_templates WHERE template_key='poster')");
+  await q("DELETE FROM hustle_templates WHERE template_key='poster'");
+  const migration=readFileSync(new URL('../db/007_living_city.sql',import.meta.url),'utf8');
+  await pool.query(migration);await pool.query(migration);await seed(pool);
+  assert.equal((await q("SELECT id FROM job_definitions WHERE job_key='designer'"))[0].id,stableId(world,'job','designer'));
+  assert.equal((await q("SELECT count(*) AS n FROM hustle_templates WHERE template_key='poster'"))[0].n,1);
+  await tick(pool,world,{rng:lose,simulateNpc:false});
+});
+
+test('quick gigs use real supplies, award once and never teleport; creative skill persists between jobs',async()=>{
+  await reset();
+  await ok('creative','?join Creative',/Welcome/);
+  await ok('creative','?apply dj',/DJ/);
+  for(let i=0;i<3;i++){await rest();await ok('creative','?work',/Creative Arts/,win);}
+  await ok('creative','?apply designer',/Designer/);
+  await ok('creative','?skills',/Creative Arts Lv 2/);
+  await rest();
+  const task=await code('Block Party Poster'), before=await money('Creative'), message=uuid();
+  const results=await Promise.all([say('creative','?gig '+task,win,message),say('creative','?gig '+task,win,message)]);
+  assert.equal(results[0],results[1]);assert.match(results[0],/complete/);
+  assert.equal(await money('Creative')-before,65);
+  const char=await idOf('Creative'), location=(await q('SELECT district_id FROM characters WHERE id=$1',[char]))[0].district_id;
+  const supply=await code('Morning Sit-Down');await rest();
+  const cash=await money('Creative');await ok('creative','?gig '+supply,/60 net/,win);
+  assert.equal(await money('Creative')-cash,60);
+  assert.equal((await q('SELECT district_id FROM characters WHERE id=$1',[char]))[0].district_id,location);
+  await rest();await set('Creative','level',3);const costly=await code('White Christmas');
+  const wallet=await money('Creative');await ok('creative','?deposit '+wallet,/Deposited/);
+  await ok('creative','?gig '+costly,/Not enough money/);
+  assert.equal((await q('SELECT status FROM hustle_missions WHERE code=$1',[costly]))[0].status,'available');
+});
+
+test('NPC robberies target only active players, respect wallet cap and victim cooldown, and police arrest NPCs',async()=>{
+  await reset();
+  await ok('victim','?join Victim',/Welcome/);
+  const victim=await idOf('Victim'), account=(await q('SELECT account_id FROM characters WHERE id=$1',[victim]))[0].account_id;
+  await q("UPDATE characters SET created_at=now()-interval '10 minutes',last_played_at=now() WHERE id=$1",[victim]);
+  await ok('victim','?deposit 50',/Deposited/);
+  await q(`UPDATE worlds SET config='{"rateLimitMax":100000,"npcCrimeChance":1,"npcPlayerTargetChance":1,"npcArrestChance":0}' WHERE id=$1`,[world]);
+  await q('UPDATE cities SET npc_next_at=NULL');
+  const before=await money('Victim');
+  await tick(pool,world,{rng:win,activeAccountIds:[account]});
+  assert.equal(before-await money('Victim'),15);
+  assert.match(await say('victim','?bank'),/Bank 50/);
+  const caseRow=(await q(`SELECT k.id,s.character_id FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id
+    JOIN crime_records r ON r.id=k.crime_record_id WHERE r.metadata->>'victimCharacterId'=$1 ORDER BY k.opened_at DESC LIMIT 1`,[victim]))[0];
+  assert.ok(caseRow);
+  const after=await money('Victim');
+  assert.ok((await q(`SELECT 1 FROM game_events WHERE actor_character_id=$1 AND event_type='crime.mugged' AND visibility='character_private'`,[victim])).length);
+  await q('UPDATE cities SET npc_next_at=NULL');await tick(pool,world,{rng:win,activeAccountIds:[account]});
+  assert.equal(await money('Victim'),after);
+  await q("DELETE FROM cooldowns WHERE character_id=$1 AND action_key='npc.victim'",[victim]);
+  await q('UPDATE cities SET npc_next_at=NULL');await tick(pool,world,{rng:win,activeAccountIds:[]});
+  assert.equal(await money('Victim'),after);
+  await q("UPDATE police_cases SET status='closed' WHERE id<>$1",[caseRow.id]);
+  await q("UPDATE police_cases SET opened_at=now()-interval '2 minutes' WHERE id=$1",[caseRow.id]);
+  await q('UPDATE police_case_suspects SET suspicion_score=80 WHERE case_id=$1',[caseRow.id]);
+  await q(`UPDATE worlds SET config='{"rateLimitMax":100000,"npcCrimeChance":0,"npcArrestChance":1}' WHERE id=$1`,[world]);
+  await q('UPDATE cities SET npc_next_at=NULL');
+  await tick(pool,world,{rng:win,activeAccountIds:[]});
+  assert.equal((await q('SELECT status FROM characters WHERE id=$1',[caseRow.character_id]))[0].status,'jailed');
+  assert.ok((await q("SELECT 1 FROM arrests WHERE character_id=$1 AND officer_id IS NOT NULL AND reason_code='npc_patrol'",[caseRow.character_id])).length);
 });

@@ -62,6 +62,14 @@ export async function transfer(w: World, worldId: string, type: string, from: Ac
     JSON.stringify([{ ledger_account_id: source, amount_minor: -amount }, { ledger_account_id: target, amount_minor: amount }])]);
 }
 
+// One initial virtual pocket allowance per NPC. Later robberies and fines use
+// its real ledger balance; a replay or a second robber cannot replenish it.
+export async function npcPocket(w:World,c:Character){
+  const exists=await one(w.db,'SELECT 1 FROM ledger_accounts WHERE world_id=$1 AND account_code=$2',[c.world_id,'wallet:'+c.id]);
+  if(!exists)await transfer(w,c.world_id,'npc.pocket',system('npc_cash'),wallet(c.id),80);
+  return balance(w,c.world_id,wallet(c.id));
+}
+
 // ---- shared rules ----
 export async function grantXp(w: World, characterId: string, xp: number, reputation = 0) {
   const c = await one(w.db, 'SELECT * FROM characters WHERE id=$1', [characterId]);

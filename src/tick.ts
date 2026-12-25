@@ -3,12 +3,11 @@ import type pg from 'pg';
 import { transaction } from './db.ts';
 import { lockWorld, type Options } from './engine.ts';
 import { DEFAULTS } from './config.ts';
-import { all, one, between, emit, type World, type Character } from './core.ts';
-import { recordCrime, jail } from './handlers/crime.ts';
-import { NPCS } from './content.ts';
+import { all, one, emit, type World, type Character } from './core.ts';
+import { simulateCity, type NpcScope } from './npc.ts';
 import { settleEffects } from './gear.ts';
 
-export async function tick(pool: pg.Pool, worldId: string, options: Options = {}) {
+export async function tick(pool: pg.Pool, worldId: string, options: Options & NpcScope = {}) {
   return transaction(pool, async (db) => {
     await lockWorld(db, worldId);
     const world = await one(db, 'SELECT config FROM worlds WHERE id=$1', [worldId]);
@@ -69,25 +68,6 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options = {}
     await db.query(`UPDATE business_inventory SET quantity=LEAST(20, quantity+2) WHERE quantity<20 AND unit_price_minor>0
       AND business_id IN (SELECT id FROM businesses WHERE world_id=$1)`, [worldId]);
 
-    // NPC criminals roam and break the law, which gives police players cases to work.
-    const crooks = NPCS.filter((n) => n.role === 'criminal').map((n) => n.name);
-    const npcs: Character[] = await all(db, `SELECT c.* FROM characters c JOIN player_accounts a ON a.id=c.account_id
-      WHERE c.world_id=$1 AND a.is_npc AND c.status='active' AND c.name=ANY($2)`, [worldId, crooks]);
-    for (const npc of npcs) {
-      if (w.rng() >= w.config.npcCrimeChance) continue;
-      const open = await one(db, `SELECT count(*) AS n FROM police_case_suspects s JOIN police_cases k ON k.id=s.case_id
-        WHERE s.character_id=$1 AND k.status IN ('open','active')`, [npc.id]);
-      if (open.n >= 2) continue;
-      const districts = await all(db, 'SELECT id, name FROM districts WHERE city_id=$1 ORDER BY slug', [npc.city_id]);
-      const to = districts[between(w.rng, 0, districts.length - 1)];
-      await db.query('UPDATE characters SET district_id=$2 WHERE id=$1', [npc.id, to.id]);
-      await recordCrime(w, { ...npc, district_id: to.id }, 'theft', 'success', 12, true);
-      await emit(w, npc, 'npc.crime', `📰 ${npc.name} was seen causing trouble at ${to.name}`, 'public');
-    }
-
-    // NPC police sometimes catch heavily wanted players.
-    const targets: Character[] = await all(db, `SELECT c.* FROM characters c JOIN player_accounts a ON a.id=c.account_id
-      JOIN wanted_status s ON s.character_id=c.id WHERE c.world_id=$1 AND NOT a.is_npc AND c.status='active' AND s.wanted_stars>=3`, [worldId]);
-    for (const t of targets) if (w.rng() < w.config.npcArrestChance) await jail(w, t, null, null, 'npc_patrol');
+    await simulateCity(w,worldId,options);
   });
 }

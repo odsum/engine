@@ -48,15 +48,27 @@ export const JOBS = [
   { key: 'mechanic', title: 'Chop Shop Tech', emoji: '🔩', type: 'hourly', pay: 70, level: 2 },
   { key: 'teacher', title: 'Chem Professor', emoji: '🧪', type: 'teacher', pay: 80, level: 3 },
   { key: 'police', title: 'Dirty Beat Cop', emoji: '🚓', type: 'police', pay: 75, level: 2 },
+  { key: 'dj', title: 'Club DJ', emoji: '🎧', type: 'contract', pay: 55, level: 1 },
+  { key: 'designer', title: 'Graphic Designer', emoji: '🎨', type: 'self_employed', pay: 55, level: 1 },
+  { key: 'reporter', title: 'City Reporter', emoji: '📰', type: 'contract', pay: 55, level: 1 },
+  { key: 'chef', title: 'Kitchen Chef', emoji: '🍳', type: 'shift', pay: 55, level: 1 },
+  { key: 'developer', title: 'Software Developer', emoji: '💻', type: 'contract', pay: 75, level: 2 },
+  { key: 'medic', title: 'Community Medic', emoji: '🩺', type: 'shift', pay: 75, level: 2 },
   { key: 'dealer', title: 'Street Plug', emoji: '💼', type: 'dealer', pay: 0, level: 2 },
 ];
 
+// Fast, item-free gigs. Existing supply/delivery missions remain available.
 export const MISSIONS = [
   { key: 'coffee_run', title: 'Morning Sit-Down', emoji: '☕', boss: 'Mama Rosalia', item: 'coffee', quantity: 3, to: 'diner', reward: 90, xp: 60, rep: 1, level: 1, minutes: 30, heat: 0 },
   { key: 'parts_drop', title: 'Midnight VIN Swap', emoji: '🚗', boss: 'Vince "The Wrench"', item: 'parts', quantity: 2, to: 'garage', reward: 150, xp: 90, rep: 2, level: 1, minutes: 30, heat: 0 },
   { key: 'quiet_parcel', title: 'No-Name Courier', emoji: '📦', boss: 'Gus "The Broker"', item: 'package', quantity: 1, to: 'backroom', reward: 260, xp: 120, rep: 3, level: 2, minutes: 15, heat: 15 },
   { key: 'night_market', title: 'After-Hours Pack', emoji: '🌿', boss: 'Doc Heisenberg', item: 'greenleaf', quantity: 3, to: 'pawn', reward: 220, xp: 110, rep: 2, level: 2, minutes: 30, heat: 12 },
   { key: 'padding', title: 'Suit Up the Crew', emoji: '🧥', boss: 'Mae "The Tailor"', item: 'jacket', quantity: 1, to: 'garage', reward: 240, xp: 100, rep: 2, level: 2, minutes: 30, heat: 0 },
+  { key: 'poster', title: 'Block Party Poster', emoji: '🎨', boss: 'Mae "The Tailor"', item: null, quantity: 1, to: 'pawn', reward: 65, xp: 35, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'creative' },
+  { key: 'dj_set', title: 'Diner DJ Set', emoji: '🎧', boss: 'Mama Rosalia', item: null, quantity: 1, to: 'diner', reward: 65, xp: 35, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'creative' },
+  { key: 'city_story', title: 'Neighbourhood Feature', emoji: '📰', boss: 'Sal the Clerk', item: null, quantity: 1, to: 'grocery', reward: 60, xp: 35, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'communication' },
+  { key: 'kitchen', title: 'Lunch Rush', emoji: '🍳', boss: 'Mama Rosalia', item: null, quantity: 1, to: 'diner', reward: 60, xp: 35, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'hospitality' },
+  { key: 'tech_support', title: 'Fix the Till', emoji: '💻', boss: 'Vince "The Wrench"', item: null, quantity: 1, to: 'garage', reward: 90, xp: 45, rep: 1, level: 2, minutes: 15, heat: 0, skill: 'technology' },
   { key: 'white_winter', title: 'White Christmas', emoji: '❄️', boss: 'Gus "The Broker"', item: 'halo', quantity: 2, to: 'diner', reward: 540, xp: 180, rep: 5, level: 3, minutes: 20, heat: 28 },
 ];
 

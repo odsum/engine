@@ -78,6 +78,9 @@ async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng):
   }
 
   const data = await command.handler({ db, config, rng, requestId: req.requestId ?? '', character }, params);
+  // Never extend recent activity for a background profile/look refresh, failed
+  // command, or replay. Only actual game mutations make a player an NPC target.
+  if (mutation) await db.query('UPDATE characters SET last_played_at=now() WHERE id=$1',[character.id]);
   const result: Result = { success: true, action: command.name, data };
 
   if (command.cooldownKey) {

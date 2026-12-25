@@ -96,7 +96,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     await seed(pool, WORLD, slug, name);
     await pool.query('INSERT INTO rooms(provider, room, city_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
       [PROVIDER, room, stableId(worldId, slug)]);
-    await tick(pool, worldId); // stock the job board before the first command
+    await tick(pool, worldId,{simulateNpc:false}); // stock the job board before the first command
   }
 
   // Bring the character (if any) to this city. A police badge transfers to the local department.
@@ -307,7 +307,19 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
 
   // Heartbeat: the world moves while anyone is playing.
   const beat = async () => {
-    if ([...presence.keys()].some(live) || [...relays.values()].some(r => Date.now() - r.at < LEASE_MS)) await tick(pool, worldId).catch(console.error);
+    const operators=activeOperators();
+    const players=[...presence.keys()].filter(u=>live(u)&&!operators.has(u));
+    const rooms=new Set(players.map(u=>live(u)!.room));
+    for(const [room,relay] of relays)if(Date.now()-relay.at<LEASE_MS)rooms.add(room);
+    if(!rooms.size)return;
+    try{
+      const [accounts,cities]=await Promise.all([
+        pool.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=ANY($2)',[PROVIDER,players]),
+        pool.query('SELECT DISTINCT city_id FROM rooms WHERE provider=$1 AND room=ANY($2)',[PROVIDER,[...rooms]])
+      ]);
+      await tick(pool,worldId,{activeAccountIds:accounts.rows.map(r=>r.account_id),activeCityIds:cities.rows.map(r=>r.city_id)});
+    }catch(e){console.error(e);}
+
   };
   return { server, beat };
 }

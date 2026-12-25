@@ -1,13 +1,15 @@
 import { GameError } from '../errors.ts';
-import { one, all, emit, addHeat, removeItem, transfer, system, wallet, grantXp, type Ctx, type Params } from '../core.ts';
+import { one, all, emit, addHeat, removeItem, transfer, system, wallet, grantXp, isOfficer, type Ctx, type Params } from '../core.ts';
 import { effect } from '../gear.ts';
+import { buy } from './city.ts';
+import { isSkill, learn } from '../skills.ts';
 
 export async function list(ctx: Ctx) {
   const c = ctx.character;
   const missions = await all(ctx.db,
-    `SELECT code, title, boss, item, quantity, "dropAt", "dropPlace", reward, xp, status FROM (
+    `SELECT code, title, boss, item, quantity, "dropAt", "dropPlace", reward, xp, status, skill FROM (
        SELECT m.code, t.title_template AS title, t.config->>'boss' AS boss, i.name AS item, m.required_quantity AS quantity,
-              d.name AS "dropAt", b.name AS "dropPlace", m.reward_minor AS reward, m.xp_reward AS xp, m.status,
+              d.name AS "dropAt", b.name AS "dropPlace", m.reward_minor AS reward, m.xp_reward AS xp, m.status, t.config->>'skill' AS skill,
               t.recommended_level AS lvl,
               row_number() OVER (PARTITION BY m.template_id, m.status ORDER BY m.code) AS n
        FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
@@ -16,7 +18,7 @@ export async function list(ctx: Ctx) {
        WHERE m.world_id=$1 AND m.city_id=$2 AND (
          (m.status='available' AND m.expires_at > clock_timestamp() AND t.recommended_level <= $3)
          OR (m.assigned_character_id=$4 AND m.status IN ('accepted','in_progress') AND m.deadline_at > clock_timestamp()))
-     ) x WHERE n=1 ORDER BY (status='available'), lvl, code`, [c.world_id, c.city_id, c.level, c.id]);
+     ) x WHERE n=1 ORDER BY (status='available'), lvl, (skill IS NULL), code`, [c.world_id, c.city_id, c.level, c.id]);
   return { missions };
 }
 
@@ -56,6 +58,7 @@ export async function complete(ctx: Ctx, p: Params) {
   if (m.status === 'completed') throw new GameError('ALREADY_COMPLETED');
   if (m.status === 'expired' || m.status === 'failed' || m.past_deadline) throw new GameError('MISSION_EXPIRED');
   if (!['accepted', 'in_progress'].includes(m.status)) throw new GameError('MISSION_UNAVAILABLE');
+  if (m.template.heat && await isOfficer(ctx,c.id)) throw new GameError('OFFICERS_CANNOT');
   if (m.target_district && m.target_district !== c.district_id) throw new GameError('WRONG_DESTINATION');
   if (m.item_id) {
     await removeItem(ctx, c.id, m.item_id, m.required_quantity);
@@ -76,5 +79,37 @@ export async function complete(ctx: Ctx, p: Params) {
   const xp = await grantXp(ctx, c.id, gained, m.reputation_reward);
   if (m.template.heat) await addHeat(ctx, c, m.template.heat);
   await emit(ctx, c, 'hustle.mission.completed', `🎉 ${c.name} finished a hustle`, 'public', { code: m.code });
-  return { code: m.code, reward: m.reward_minor, xp: gained, ...xp };
+  const skill=await learn(ctx,isSkill(m.template.skill)?m.template.skill:m.template.heat?'street_trade':'logistics',ctx.config.careerSkillXp);
+  return { code: m.code, reward: m.reward_minor, xp: gained, skill, ...xp };
+}
+
+// A short alternative to the manual accept / shop / travel / deliver loop.
+// This does not move the character or bypass buy restrictions/costs. The entire
+// assignment, supply purchase, delivery and reward are one world-locked transaction.
+export async function quick(ctx: Ctx, p: Params) {
+  const c=ctx.character, m=await lock(ctx,p.mission_id);
+  if (m.status==='available') await accept(ctx,p);
+  else if (m.assigned_character_id!==c.id) throw new GameError('MISSION_NOT_FOUND');
+  if (!['available','accepted','in_progress'].includes(m.status)) throw new GameError(m.status==='completed'?'ALREADY_COMPLETED':'MISSION_UNAVAILABLE');
+  if (m.past_deadline) throw new GameError('MISSION_EXPIRED');
+  if (m.template.heat && await isOfficer(ctx,c.id)) throw new GameError('OFFICERS_CANNOT');
+  const e=await effect(ctx,c.id);
+  if(e?.item_key==='halo'&&!e.boosting&&e.blocked)throw new GameError('TOO_GROGGY');
+  let cost=0;
+  if (m.item_id) {
+    const held=await one(ctx.db,'SELECT quantity FROM inventory_stacks WHERE character_id=$1 AND item_id=$2',[c.id,m.item_id]);
+    const missing=Math.max(0,m.required_quantity-(held?.quantity??0));
+    if (missing) {
+      const source=await one(ctx.db,`SELECT b.district_id,i.item_key FROM business_inventory bi
+        JOIN businesses b ON b.id=bi.business_id JOIN items i ON i.id=bi.item_id
+        WHERE b.city_id=$1 AND b.status='open' AND i.id=$2 AND bi.unit_price_minor>0 AND bi.quantity >= $3
+        ORDER BY bi.unit_price_minor,b.id LIMIT 1`,[c.city_id,m.item_id,missing]);
+      if (!source) throw new GameError('OUT_OF_STOCK');
+      const purchase=await buy({...ctx,character:{...c,district_id:source.district_id}}, {item:source.item_key,quantity:missing});
+      cost=purchase.cost;
+      if(cost>m.reward_minor)throw new GameError('GIG_TOO_EXPENSIVE');
+    }
+  }
+  const done=await complete({...ctx,character:{...c,district_id:m.target_district??c.district_id}},p);
+  return {...done,cost,net:done.reward-cost};
 }

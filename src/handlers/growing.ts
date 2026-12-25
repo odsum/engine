@@ -3,6 +3,7 @@ import { GameError } from '../errors.ts';
 import { one, all, addItem, removeItem, audit, isDealer, type Ctx, type Params } from '../core.ts';
 import { findItem, carriedSubstances } from '../gear.ts';
 import { getSkill, learn, growCapacity, growYield } from '../skills.ts';
+import { buy } from './city.ts';
 
 async function dealer(ctx:Ctx){
   if(!ctx.config.substancesEnabled)throw new GameError('SUBSTANCES_OFF');
@@ -59,4 +60,14 @@ export async function abandon(ctx:Ctx,p:Params){
   if(!r.rowCount)throw new GameError('PLOT_NOT_FOUND');
   await audit(ctx,ctx.character,'grow.abandon',null,{plot:p.plot});
   return {plot:p.plot};
+}
+
+export async function start(ctx:Ctx,p:Params){
+  await dealer(ctx);await atGrowShop(ctx);
+  // Use owned seeds first; top up at the existing game shop. No new real-world model.
+  const seed=await findItem(ctx,ctx.character.world_id,'seeds');
+  const held=(await one(ctx.db,'SELECT quantity FROM inventory_stacks WHERE character_id=$1 AND item_id=$2',[ctx.character.id,seed.id]))?.quantity??0;
+  const missing=Math.max(0,p.quantity-held);
+  const cost=missing?(await buy(ctx,{item:'seeds',quantity:missing})).cost:0;
+  return {...await plant(ctx,p),cost};
 }

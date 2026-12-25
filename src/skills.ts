@@ -1,8 +1,8 @@
 // Persistent, game-only skill tracks. These are virtual experience points and game balance.
 import { one, all, type Ctx } from './core.ts';
-export type SkillKey='growing'|'street_trade';
+export type SkillKey = 'growing'|'street_trade'|'creative'|'communication'|'technology'|'hospitality'|'healthcare'|'logistics'|'service'|'mechanical'|'education'|'policing';
 const thresholds=[0,30,90,180,300];
-const titles:Record<SkillKey,string>={growing:'Growing',street_trade:'Street Trade'};
+const titles:Record<SkillKey,string>={growing:'Growing',street_trade:'Street Trade',creative:'Creative Arts',communication:'Communication',technology:'Technology',hospitality:'Hospitality',healthcare:'Healthcare',logistics:'Logistics',service:'Customer Service',mechanical:'Mechanics',education:'Education',policing:'Policing'};
 export function skillProgress(key:SkillKey,xp:number){
   const level=thresholds.filter(n=>xp>=n).length;
   return {key,name:titles[key],xp,level,nextAt:thresholds[level]??null};
@@ -25,3 +25,11 @@ export async function skills(ctx:Ctx){
   const map=new Map(records.map(r=>[r.skill_key,r.xp]));
   return {skills:(Object.keys(titles) as SkillKey[]).map(key=>skillProgress(key,map.get(key)??0))};
 }
+
+const careerSkills: Record<string,SkillKey> = {
+  dj:'creative', designer:'creative', reporter:'communication', developer:'technology', chef:'hospitality', medic:'healthcare',
+  courier:'logistics', clerk:'service', mechanic:'mechanical', teacher:'education', police:'policing', dealer:'street_trade'
+};
+export const careerSkill = (job:string): SkillKey => careerSkills[job] ?? 'service';
+export const careerBonus = (level:number) => 5*(Math.min(5,Math.max(1,level))-1);
+export const isSkill = (key:unknown):key is SkillKey => typeof key==='string' && Object.hasOwn(titles,key);

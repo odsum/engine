@@ -1,0 +1,50 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parse,COMMANDS} from '../src/commands.ts';
+import {toText} from '../src/format.ts';
+import {canUsePublicTransport,relayReply} from '../src/relay-policy.ts';
+import {careerBonus,careerSkill,skillProgress} from '../src/skills.ts';
+import {npcLoot,robberyChance,simulateCity} from '../src/npc.ts';
+import {DEFAULTS} from '../src/config.ts';
+import {JOBS,MISSIONS} from '../src/content.ts';
+
+test('short commands, guide and private-result routing remain consistent',()=>{
+  for(const [cmd,action] of [['?gig 5','hustle.quick'],['?hustle run 5','hustle.quick'],['?talk Mama Rosalia','npc.talk'],['?news','city.news'],['?patrol 4','police.patrol'],['?grow start 1','grow.start'],['?help full','help.full']]){
+    assert.equal(parse(cmd).command.name,action);
+  }
+  assert.throws(()=>parse('?gig 0'));assert.throws(()=>parse('?patrol nope'));
+  for(const cmd of ['?gig 5','?talk Mama Rosalia','?patrol 4','?grow start 1'])assert.equal(canUsePublicTransport(cmd),false);
+  assert.equal(canUsePublicTransport('?news'),true);
+  for(const action of ['hustle.quick','police.patrol','grow.start','npc.talk']){
+    const reply={action,text:'PRIVATE DETAILS',ok:true,private:true};
+    assert.equal(relayReply(reply,'City',false)?.private,true);
+    assert.doesNotMatch(relayReply(reply,'City',true)!.text,/PRIVATE DETAILS/);
+  }
+  assert.match(toText({success:true,action:'help.get',data:{}}),/\?gig/);
+  assert.ok(COMMANDS.some(c=>c.name==='help.full'));
+});
+
+test('career skills have usable progression and bounded wage bonuses',()=>{
+  assert.equal(careerSkill('designer'),'creative');assert.equal(careerSkill('dj'),'creative');
+  assert.equal(careerSkill('chef'),'hospitality');assert.equal(careerSkill('medic'),'healthcare');
+  assert.equal(skillProgress('creative',36).level,2);
+  assert.equal(careerBonus(2),5);assert.equal(careerBonus(100),20);
+  assert.ok(JOBS.filter(j=>j.level===1).length>=6);
+  assert.ok(MISSIONS.filter(m=>m.item===null).length>=5);
+  const msg=toText({success:true,action:'hustle.quick',data:{code:3,reward:90,cost:30,net:60,xp:20,skill:skillProgress('logistics',12)}});
+  assert.match(msg,/\+60 net/);assert.match(msg,/30 supply cost/);
+});
+
+test('NPC loss never touches bank, is small and bounded by cash; safer districts reduce risk',()=>{
+  assert.equal(npcLoot(200,20,10),20);assert.equal(npcLoot(45,20,10),4);assert.equal(npcLoot(0,20,10),0);
+  assert.equal(npcLoot(10,100,150),10);assert.equal(npcLoot(100,20,-5),0);
+  assert.ok(robberyChance(80)<robberyChance(20));
+});
+
+test('NPC tick is disabled at room registration and scopes eligible cities at the database boundary',async()=>{
+  let calls:any[]=[];
+  const w:any={db:{query:async(sql:string,args:unknown[])=>{calls.push({sql,args});return{rows:[]};}},config:DEFAULTS,rng:()=>0,requestId:null};
+  await simulateCity(w,'world',{simulateNpc:false});assert.equal(calls.length,0);
+  await simulateCity(w,'world',{activeCityIds:[],activeAccountIds:[]});
+  assert.equal(calls.length,1);assert.match(calls[0].sql,/npc_next_at/);assert.deepEqual(calls[0].args,['world',[]]);
+});

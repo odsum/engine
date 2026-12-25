@@ -18,12 +18,14 @@ export function presentation(r: Result): Visual | undefined {
   if (!r.success) return;
   const d = r.data ?? {};
   const v: Visual = {};
-  if (r.action === 'city.look' || r.action === 'city.travel') {
+  if (r.action === 'city.look' || r.action === 'city.travel' || (r.action==='police.patrol'&&d.arrested)) {
     if (typeof d.districtSlug === 'string' && typeof d.district === 'string') v.district = { slug: d.districtSlug, name: d.district };
     v.primary = find('district', d.districtSlug ?? d.district);
   } else if (r.action === 'city.map') {
     const here = (d.districts ?? []).find((x: any) => x.here);
     if (here) { v.district = { slug: here.slug, name: here.name }; v.primary = find('district', here.slug); }
+  } else if (r.action === 'npc.talk') {
+    v.primary=find('npc',d.name);
   } else if (r.action === 'shop.list') {
     // This is the exact inventory already shown in the visible reply, including live price and stock.
     v.goods = (d.goods ?? []).map((g: any) => ({ key: g.key, name: g.name, shop: g.shop, shopKey: g.shopKey, price: Number(g.price), stock: Number(g.stock) }));

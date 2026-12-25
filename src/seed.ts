@@ -44,9 +44,9 @@ export async function seed(pool: pg.Pool, worldSlug = 'main', citySlug = C.CITY.
       await insert(db, 'job_definitions', { id: job(j.key), world_id: world, job_key: j.key, title: j.title, career_type: j.type, base_pay_minor: j.pay, min_level: j.level });
     for (const m of C.MISSIONS)
       await insert(db, 'hustle_templates', { id: stableId(scope, 'mission', m.key), world_id: world, template_key: first ? m.key : `${m.key}@${citySlug}`, title_template: m.title,
-        description_template: `${m.boss} needs ${m.quantity} ${m.item}`, mission_type: 'buy_deliver', item_id: item(m.item),
+        description_template: m.item ? `${m.boss} needs ${m.quantity} ${m.item}` : `${m.boss} needs a hand`, mission_type: m.item ? 'buy_deliver' : 'errand', item_id: m.item ? item(m.item) : null,
         min_quantity: m.quantity, max_quantity: m.quantity, base_reward_minor: m.reward, xp_reward: m.xp, reputation_reward: m.rep,
-        recommended_level: m.level, time_limit_seconds: m.minutes * 60, config: { boss: m.boss, to: business(m.to), heat: m.heat } });
+        recommended_level: m.level, time_limit_seconds: m.minutes * 60, config: { boss: m.boss, to: business(m.to), heat: m.heat, ...('skill' in m ? { skill: m.skill } : {}) } });
     for (const n of C.NPCS) {
       const account = stableId(scope, 'npc-account', n.name), character = stableId(scope, 'npc', n.name);
       await insert(db, 'player_accounts', { id: account, global_player_code: `NPC${account.slice(0, 8)}${account.slice(-8)}`, is_npc: true });

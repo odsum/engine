@@ -1,10 +1,12 @@
 import { GameError } from '../errors.ts';
 import { one, all, audit, emit, between, transfer, system, wallet, grantXp, type Ctx, type Params } from '../core.ts';
 import { effect, holdsContraband } from '../gear.ts';
+import { careerSkill, careerBonus, getSkill, learn } from '../skills.ts';
 
 export async function jobs(ctx: Ctx) {
-  return { jobs: await all(ctx.db, `SELECT job_key AS key, title, base_pay_minor AS pay, min_level AS level
-    FROM job_definitions WHERE world_id=$1 AND active ORDER BY min_level, title`, [ctx.character.world_id]) };
+  const entries = await all(ctx.db, `SELECT job_key AS key, title, base_pay_minor AS pay, min_level AS level
+    FROM job_definitions WHERE world_id=$1 AND active ORDER BY min_level, title`, [ctx.character.world_id]);
+  return { jobs: entries.map(j=>({...j,skill:careerSkill(j.key)})) };
 }
 
 const current = (ctx: Ctx) => one(ctx.db,
@@ -15,9 +17,11 @@ export async function apply(ctx: Ctx, p: Params) {
   const c = ctx.character;
   const j = await one(ctx.db, `SELECT * FROM job_definitions WHERE world_id=$1 AND active AND job_key=lower($2)`, [c.world_id, p.job]);
   if (!j) throw new GameError('JOB_NOT_FOUND');
-  if (await current(ctx)) throw new GameError('ALREADY_EMPLOYED');
+  const previous=await current(ctx);
+  if (previous?.job_key===j.job_key) throw new GameError('ALREADY_EMPLOYED');
   if (c.level < j.min_level) throw new GameError('LEVEL_TOO_LOW', { required: j.min_level });
   if (j.career_type === 'police' && (await holdsContraband(ctx, c.id))) throw new GameError('HAS_CONTRABAND');
+  if (previous) await quit(ctx); // atomic switch; failed applications keep the old job
   await ctx.db.query('INSERT INTO employment_records(character_id, job_id) VALUES ($1,$2)', [c.id, j.id]);
   if (j.career_type === 'police') {
     await ctx.db.query(
@@ -28,7 +32,7 @@ export async function apply(ctx: Ctx, p: Params) {
   }
   await audit(ctx, c, 'job.apply', j.id, { job: j.job_key });
   await emit(ctx, c, 'job.hired', `💼 ${c.name} was hired as ${j.title}`, 'public');
-  return { title: j.title, career:j.career_type };
+  return { title: j.title, career:j.career_type, previous:previous?.title ?? null };
 }
 
 export async function quit(ctx: Ctx) {
@@ -43,15 +47,33 @@ export async function quit(ctx: Ctx) {
   return { title: job.title };
 }
 
+const shiftTasks:Record<string,string[]> = {
+  dj:['Mixed a club set','Hosted a neighbourhood music night'],
+  designer:['Finished a poster commission','Designed a shop sign'],
+  reporter:['Filed a neighbourhood story','Interviewed a local business owner'],
+  chef:['Handled the lunch rush','Prepared a dinner service'],
+  developer:['Fixed a checkout bug','Delivered a website update'],
+  medic:['Completed a clinic shift','Helped the community health desk'],
+  courier:['Delivered parcels','Ran errands for local shops'],
+  clerk:['Served customers','Restocked the shelves'],
+  mechanic:['Finished a repair','Serviced a vehicle'],
+  teacher:['Taught a class','Helped students with an assignment'],
+  police:['Completed a beat patrol','Processed case paperwork'],
+};
 export async function work(ctx: Ctx) {
   const c = ctx.character, job = await current(ctx);
   if (!job) throw new GameError('NOT_EMPLOYED');
   if (job.career_type === 'dealer') throw new GameError('USE_DEAL');
   const e = await effect(ctx, c.id);
   if (e?.item_key === 'halo' && !e.boosting && e.blocked) throw new GameError('TOO_GROGGY');
-  const pay = job.pay + between(ctx.rng, 0, Math.floor(job.pay / 4));
+  const key=careerSkill(job.job_key), prior=await getSkill(ctx,key);
+  const bonus=careerBonus(prior.level);
+  const pay = Math.floor((job.pay + between(ctx.rng, 0, Math.floor(job.pay / 4))) * (100+bonus)/100);
+  const skill=await learn(ctx,key,ctx.config.careerSkillXp);
+  const tasks=shiftTasks[job.job_key]??['Finished a shift'];
+  const task=tasks[between(ctx.rng,0,tasks.length-1)];
   await transfer(ctx, c.world_id, 'salary', system('payroll'), wallet(c.id), pay);
   const xp = await grantXp(ctx, c.id, 20);
   await emit(ctx, c, 'job.completed', `💼 Shift done as ${job.title}: +${pay}`);
-  return { title: job.title, pay, xp: 20, ...xp };
+  return { title: job.title, task, pay, xp: 20, skill, bonus, ...xp };
 }
