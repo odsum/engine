@@ -1,10 +1,11 @@
+import { renderCommandText } from './command-text.ts';
 // Explicit room-safe allowlist. Unknown/new actions and failed results default to PM.
 // Keep detailed inventory, finances, health, XP, personal missions and crew/police information private.
 import { parse } from './commands.ts';
 import type { Reply } from './chat.ts';
 
 const PUBLIC = new Set([
-  'city.news','city.map','city.look','city.travel','shop.list','job.list','job.apply','job.quit',
+  'power.ranks','power.election','power.campaign','city.news','city.map','city.look','city.travel','shop.list','job.list','job.apply','job.quit',
   'street.prices','hustle.accept',
 ]);
 
@@ -19,14 +20,14 @@ export function canUsePublicTransport(text:string):boolean {
 export function relayReply(reply:Reply,city:string,publicOnly:boolean):Reply {
   if(!reply)return null;
   if(reply.ok&&reply.action==='player.join'){
-    return {text:'Welcome to '+city+'! Try ?look, ?jobs or ?hustle.',private:false,action:reply.action,ok:true};
+    return {text: renderCommandText('Welcome to '+city+'! Try [[look]], [[jobs]] or [[hustle]].'),private:false,action:reply.action,ok:true};
   }
   if(reply.ok&&PUBLIC.has(reply.action)){
     return {text:reply.text,private:false,action:reply.action,ok:true};
   }
   if(publicOnly){
     const joined=reply.ok&&reply.action==='hustle.list';
-    return {text:joined?'Your character is ready. Personal missions require PMs. Try ?look or ?jobs.':'Unable to complete that command. Try ?help or ask the host about PMs.',
+    return {text:renderCommandText(joined?'Your character is ready. Personal missions require PMs. Try [[look]] or [[jobs]].':'Unable to complete that command. Try [[help]] or ask the host about PMs.'),
       private:false,action:'relay.public_notice',ok:joined};
   }
   return {text:reply.text,private:true,action:reply.action,ok:reply.ok};

@@ -1,3 +1,4 @@
+import { wireCommand } from './command-text.ts';
 // HTTP API for chat clients such as DayzView. Each player's client talks to it directly.
 // A room is a city, registered once by the first player to enter it. Players keep one character across cities,
 // and play in one room at a time.
@@ -69,6 +70,14 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
   const assertPlayer = (user:string) => {
     if(activeOperators().has(user)) throw new HttpError(409,'account is hosting a room; stop bot mode to play');
   };
+
+  // A hosting account retains its saved character but is not a current contestant.
+  async function rankingOptions(text:string){
+    const operators=[...activeOperators()];
+    if(!operators.length||!/^\?(?:ranks|leaderboard|career|election|vote)(?:\s|$)/i.test(text))return {};
+    const r=await pool.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=ANY($2)',[PROVIDER,operators]);
+    return {excludedAccounts:r.rows.map(x=>x.account_id)};
+  }
 
   async function userOf(req: IncomingMessage): Promise<string> {
     const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
@@ -231,9 +240,9 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     lease.users.set(user, now);
     // Full help is available before joining and never claims an account.
     if (/^\?help(?:\s+full)?$/i.test(text)) {
-      const commands=COMMANDS.map(c=>'?' + c.aliases[0] + Object.entries(c.parameters).map(([name,r]) =>
+      const commands=COMMANDS.map(c=>wireCommand(c.aliases[0]) + Object.entries(c.parameters).map(([name,r]) =>
         r.optional ? ' ['+name+']' : ' <'+name+'>').join(''));
-      return {reply:{text:['📖 Commands','?join <name>',...commands,'?more'].join(' · '),private:true,action:'help.get',ok:true}};
+      return {reply:{text:['📖 Commands',wireCommand('join <name>'),...commands,wireCommand('more')].join(' · '),private:true,action:'help.get',ok:true}};
     }
     // Reserve bot-created usernames so an unauthenticated /players claim cannot take them.
     // Existing directly claimed players keep their token; bot relay is a trusted room operator.
@@ -242,8 +251,8 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     if (live(user)?.room !== room) await enter(user, room, {});
     const seat = await here(user, room);
     const message = { provider: PROVIDER, userId: user, messageId: stableId('relay', room, user, messageId), text };
-    let reply = await handleMessage(pool, worldId, message, { cityId: seat.city_id });
-    // Bare ?hustle is the native room's opt-in entry command. Existing players still see their mission board.
+    let reply = await handleMessage(pool, worldId, message, { cityId: seat.city_id,...await rankingOptions(message.text) });
+    // Bare hustle is the native room's opt-in entry command. Existing players still see their mission board.
     if (/^\?hustle$/i.test(text) && reply?.action === 'player.join' && !reply.ok) {
       const stem = user.replace(/[^a-z0-9_-]/g,'_').replace(/^[^a-z]+/,'').slice(0,20);
       const name = stem.length>=2?stem:'Player_'+sha(user).slice(0,8);
@@ -286,9 +295,10 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     if (action === 'commands') {
       const b = await body(req);
       const city = await here(user, room);
+      const text=field(b,'text',200);
       return { reply: await handleMessage(pool, worldId, {
-        provider: PROVIDER, userId: user, messageId: field(b, 'messageId', 100), text: field(b, 'text', 200),
-      }, { cityId: city.city_id }) };
+        provider: PROVIDER, userId: user, messageId: field(b, 'messageId', 100), text,
+      }, { cityId: city.city_id,...await rankingOptions(text) }) };
     }
     throw new HttpError(405, 'method not allowed');
   }

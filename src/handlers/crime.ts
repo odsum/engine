@@ -1,3 +1,4 @@
+import { renderCommandText } from '../command-text.ts';
 // Fights, theft, police work and bank heists.
 import { GameError } from '../errors.ts';
 import { one, all, emit, audit, between, addHeat, stars, balance, transfer, addItem, grantXp, findHere, isOfficer, npcPocket,
@@ -7,6 +8,19 @@ import { learn } from '../skills.ts';
 
 async function civilian(ctx: Ctx) {
   if (await isOfficer(ctx, ctx.character.id)) throw new GameError('OFFICERS_CANNOT');
+}
+
+// Streetwise progression is shared across street-crime actions. PvP never
+// grants fight/mug XP, so two cooperating accounts cannot farm one another.
+async function streetReward(ctx:Ctx,eligible:boolean){
+  if(!eligible)return {};
+  const c=ctx.character;
+  const ready=await ctx.db.query(`INSERT INTO cooldowns(character_id,action_key,available_at)
+    VALUES ($1,'crime.progress',now()+make_interval(secs=>$2))
+    ON CONFLICT(character_id,action_key) DO UPDATE SET available_at=EXCLUDED.available_at,updated_at=now()
+    WHERE cooldowns.available_at<=now() RETURNING action_key`,[c.id,ctx.config.crimeRewardCooldownSeconds]);
+  if(!ready.rowCount)return {};
+  return {xp:15,skill:await learn(ctx,'streetwise',12),...await grantXp(ctx,c.id,15)};
 }
 
 // Every crime leaves a record. A witness also opens a case against the suspect.
@@ -44,7 +58,7 @@ export async function fight(ctx: Ctx, p: Params) {
   await wear(ctx, t.id);
   // Gunfire is always noticed.
   await recordCrime(ctx, c, 'fight', won ? 'success' : 'failed', me.firearm ? 23 : 8, me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
-  const xp = won ? await grantXp(ctx, c.id, 15) : {};
+  const xp = await streetReward(ctx,won&&t.is_npc);
   await emit(ctx, c, 'crime.fight', `🥊 ${c.name} attacked ${t.name} and ${won ? 'won' : 'lost'}`, 'public');
   return { target: t.name, won, damage, weapons: me.items, ...xp };
 }
@@ -63,7 +77,7 @@ export async function mug(ctx: Ctx, p: Params) {
     if (!t.is_npc) await emit(ctx, t, 'crime.mugged', `😠 ${c.name} mugged you for ${loot}. Keep cash in the bank!`);
   }
   await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
-  return { target: t.name, won, loot };
+  return { target: t.name, won, loot, ...await streetReward(ctx,won&&t.is_npc&&loot>0) };
 }
 
 export async function steal(ctx: Ctx) {
@@ -82,7 +96,7 @@ export async function steal(ctx: Ctx) {
     await addItem(ctx, c.id, goods.item_id, 1);
   }
   await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', won ? 10 : 15, !won || ctx.rng() < ctx.config.witnessChance);
-  return { shop: goods.shop, item: goods.name, won };
+  return { shop: goods.shop, item: goods.name, won, ...await streetReward(ctx,won) };
 }
 
 // ---- police ----
@@ -216,7 +230,7 @@ export async function heistPlan(ctx: Ctx) {
     `INSERT INTO bank_robberies(bank_id, world_id, city_id, leader_character_id, status, request_id)
      VALUES ($1,$2,$3,$4,'started',$5) RETURNING id`, [b.id, c.world_id, c.city_id, c.id, ctx.requestId]);
   await ctx.db.query('INSERT INTO bank_robbery_participants(robbery_id, character_id, share_percent) VALUES ($1,$2,0)', [r.id, c.id]);
-  await emit(ctx, c, 'bank.robbery.planned', `🤫 ${c.name} is planning a job at ${b.name}. ?heist join`, 'public');
+  await emit(ctx, c, 'bank.robbery.planned', renderCommandText(`🤫 ${c.name} is planning a job at ${b.name}. [[heist]] join`), 'public');
   return { bank: b.name };
 }
 
@@ -281,7 +295,7 @@ export async function heistGo(ctx: Ctx) {
     }
     await recordCrime(ctx, m, 'bank_robbery', outcome, armed ? 65 : 50, status === 'under_investigation' || ctx.rng() < ctx.config.witnessChance);
     if (status === 'arrested') await jail(ctx, m, null, null, 'caught_in_act');
-    else if (total) await grantXp(ctx, m.id, 80, 3);
+    else if (total) {await grantXp(ctx, m.id, 80, 3);await learn({...ctx,character:m},'streetwise',25);}
   }
   await ctx.db.query('UPDATE bank_robberies SET status=$2, reward_total_minor=$3, completed_at=now(), metadata=$4 WHERE id=$1',
     [r.id, status, total, { roll, chance }]);

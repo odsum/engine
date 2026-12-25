@@ -8,7 +8,7 @@ export type Character = {
 };
 export type Rng = () => number; // [0,1). Server side only; injectable for tests.
 export type World = { db: Db; config: Config; rng: Rng; requestId: string };
-export type Ctx = World & { character: Character };
+export type Ctx = World & { character: Character; excludedAccounts?: string[] };
 export type Params = Record<string, any>;
 
 export const one = async (db: Db, sql: string, args: unknown[] = []) => (await db.query(sql, args)).rows[0];

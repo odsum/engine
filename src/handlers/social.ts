@@ -1,3 +1,4 @@
+import { renderCommandText } from '../command-text.ts';
 import { all, findHere, type Ctx, type Params } from '../core.ts';
 import { NPCS } from '../content.ts';
 import { GameError } from '../errors.ts';
@@ -11,14 +12,14 @@ export async function talk(ctx:Ctx,p:Params) {
     FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
     WHERE m.city_id=$1 AND m.status='available' AND m.expires_at>now() AND t.recommended_level<=$2 AND t.config->>'boss'=$3
     ORDER BY t.id,m.code LIMIT 3`,[ctx.character.city_id,ctx.character.level,target.name]);
-  const hint=offers.length?'I have some gigs for you.': npc?.role==='police'?'Keep it clean. Police players can use ?cases and ?patrol.':
-    npc?.role==='criminal'?'Watch your pockets. Things happen around here.':npc?.role==='worker'?'Try ?jobs and ?work to build a career.':'Check ?hustle for work around the city.';
-  return {name:target.name,hint,offers};
+  const hint=offers.length?'I have some gigs for you.': npc?.role==='police'?'Keep it clean. Police players can use [[cases]] and [[patrol]].':
+    npc?.role==='criminal'?'Watch your pockets. Things happen around here.':npc?.role==='worker'?'Try [[jobs]] and [[work]] to build a career.':'Check [[hustle]] for work around the city.';
+  return {name:target.name,hint:renderCommandText(hint),offers};
 }
 export async function news(ctx:Ctx) {
   const rows=await all(ctx.db,`SELECT event_type,payload->>'text' AS text FROM game_events
     WHERE world_id=$1 AND city_id=$2 AND visibility='public'
-      AND event_type IN ('npc.crime','npc.robbery','police.arrest.completed','hustle.mission.completed','character.levelled_up','job.hired')
+      AND event_type IN ('city.challenge.completed','city.election.campaign','npc.crime','npc.robbery','police.arrest.completed','hustle.mission.completed','character.levelled_up','job.hired')
       AND created_at>now()-interval '24 hours' ORDER BY id DESC LIMIT 5`,[ctx.character.world_id,ctx.character.city_id]);
   return {headlines:rows.map(r=>publicEventText(r.event_type,r.text))};
 }

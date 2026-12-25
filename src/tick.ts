@@ -5,6 +5,7 @@ import { lockWorld, type Options } from './engine.ts';
 import { DEFAULTS } from './config.ts';
 import { all, one, emit, type World, type Character } from './core.ts';
 import { simulateCity, type NpcScope } from './npc.ts';
+import { rotateChallenges } from './handlers/power.ts';
 import { settleEffects } from './gear.ts';
 
 export async function tick(pool: pg.Pool, worldId: string, options: Options & NpcScope = {}) {
@@ -69,5 +70,6 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options & Np
       AND business_id IN (SELECT id FROM businesses WHERE world_id=$1)`, [worldId]);
 
     await simulateCity(w,worldId,options);
+    await rotateChallenges(w,worldId,options.activeCityIds);
   });
 }

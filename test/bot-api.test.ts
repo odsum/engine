@@ -89,6 +89,9 @@ test('dashboard is room-key scoped and returns only public city roster, NPCs and
     ]};
     if(sql.startsWith('SELECT slug,name'))return {rows:[{slug:'market',name:'Market',security_rating:50,economic_rating:80}]};
     if(sql.includes('count(*) FROM businesses'))return {rows:[{businesses:2,missions_available:3,missions_active:1,public_events:4}]};
+    if(sql.includes('SELECT c.name,c.level,c.experience'))return {rows:[{name:'Player One',level:2,xp:125,job:'City Councillor',wallet:98765}]};
+    if(sql.includes('SELECT DISTINCT ON (s.skill_key)'))return {rows:[{name:'Player One',skill_key:'civic',xp:40}]};
+    if(sql.includes('FROM city_election_candidates'))return {rows:[]};
     if(sql.includes('event_type AS type')){
       assert.match(sql,/visibility='public'/);
       return {rows:[{type:'news',text:'Market opened',at:'2026-12-24T10:00:00Z',privateField:'do not return'}]};
@@ -128,6 +131,8 @@ test('dashboard is room-key scoped and returns only public city roster, NPCs and
     assert.deepEqual(viaRelay.stats,dashboard.stats);
     assert.equal(viaRelay.events,undefined);
     assert.equal(dashboard.relay.operator,'host1');
+    assert.deepEqual(dashboard.power.top,[{name:'Player One',level:2,xp:125,job:'City Councillor',rank:1,title:'City Boss'}]);
+    assert.equal(dashboard.power.leaders[0].skill.key,'civic');
     assert.deepEqual(dashboard.players,[{name:'Player One',active:false}]);
     assert.deepEqual(dashboard.npcs,[{name:'Shopkeeper',district:'Market',role:'Merchant',status:'active'}]);
     assert.deepEqual(dashboard.stats,{players:1,activePlayers:0,npcs:1,businesses:2,availableMissions:3,activeMissions:1,publicEventsLastHour:4});

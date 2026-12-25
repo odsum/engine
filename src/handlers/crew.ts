@@ -1,3 +1,4 @@
+import { renderCommandText } from '../command-text.ts';
 // Organizations (player crews).
 import { GameError } from '../errors.ts';
 import { one, all, emit, audit, balance, transfer, wallet, system, type Ctx, type Params } from '../core.ts';
@@ -52,7 +53,7 @@ export async function invite(ctx: Ctx, p: Params) {
   await ctx.db.query(`INSERT INTO organization_members(organization_id, character_id, role_id, status)
     SELECT $1,$2,id,'invited' FROM organization_roles WHERE organization_id=$1 AND role_key='member'
     ON CONFLICT (organization_id, character_id) DO UPDATE SET status='invited', role_id=EXCLUDED.role_id`, [m.id, t.id]);
-  await emit(ctx, { ...ctx.character, id: t.id }, 'organization.invited', `✉️ You are invited to ${m.name}. ?crew join ${m.name}`);
+  await emit(ctx, { ...ctx.character, id: t.id }, 'organization.invited', renderCommandText(`✉️ You are invited to ${m.name}. [[crew]] join ${m.name}`));
   return { player: t.name, crew: m.name };
 }
 
@@ -91,7 +92,7 @@ export async function leave(ctx: Ctx) {
 
 export async function kick(ctx: Ctx, p: Params) {
   const m = await need(ctx, 'kick'), t = await byName(ctx, p.player);
-  if (t.id === ctx.character.id) throw new GameError('INVALID_ARGUMENT', { reason: 'use ?crew leave' });
+  if (t.id === ctx.character.id) throw new GameError('INVALID_ARGUMENT', { reason: renderCommandText('use [[crew]] leave') });
   const r = await ctx.db.query(`UPDATE organization_members SET status='removed' WHERE organization_id=$1 AND character_id=$2 AND status='active'`,
     [m.id, t.id]);
   if (!r.rowCount) throw new GameError('PLAYER_NOT_FOUND');

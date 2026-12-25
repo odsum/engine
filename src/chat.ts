@@ -1,3 +1,4 @@
+import { renderCommandText } from './command-text.ts';
 // The chat room adapter. A bot only has to call handleMessage() and deliverEvents().
 import type pg from 'pg';
 import { transaction } from './db.ts';
@@ -17,7 +18,7 @@ export type Message = {
 export type Reply = { text: string; private: boolean; action: string; ok: boolean; visual?: Visual } | null;
 
 // Replies with personal data should go to the player, not the whole room.
-const PRIVATE = new Set(['profile.get', 'inventory.list', 'police.cases', 'police.investigate', 'crew.info', 'help.get', 'help.full', 'hustle.quick', 'npc.talk', 'job.work', 'police.patrol', 'grow.start', 'gear.list', 'street.deal', 'stash.list', 'stash.put', 'stash.take', 'bank.balance', 'bank.deposit', 'bank.withdraw', 'skills.list', 'grow.list', 'grow.plant', 'grow.harvest', 'grow.abandon']);
+const PRIVATE = new Set(['power.career','power.event','power.challenge','power.vote','profile.get', 'inventory.list', 'police.cases', 'police.investigate', 'crew.info', 'help.get', 'help.full', 'hustle.quick', 'npc.talk', 'job.work', 'police.patrol', 'grow.start', 'gear.list', 'street.deal', 'stash.list', 'stash.put', 'stash.take', 'bank.balance', 'bank.deposit', 'bank.withdraw', 'skills.list', 'grow.list', 'grow.plant', 'grow.harvest', 'grow.abandon']);
 
 async function join(pool: pg.Pool, worldId: string, m: Message, name: string, cityId: string | null): Promise<string> {
   if (!/^[A-Za-z][A-Za-z0-9 _-]{1,19}$/.test(name)) return '⚠️ Names are 2-20 letters or numbers, starting with a letter';
@@ -25,7 +26,7 @@ async function join(pool: pg.Pool, worldId: string, m: Message, name: string, ci
     await lockWorld(db, worldId);
     const found = (await db.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=$2', [m.provider, m.userId])).rows[0];
     const account = found?.account_id ?? stableId('account', m.provider, m.userId);
-    if ((await db.query('SELECT 1 FROM characters WHERE account_id=$1 AND world_id=$2', [account, worldId])).rowCount) return '👤 You already have a character. Try ?me';
+    if ((await db.query('SELECT 1 FROM characters WHERE account_id=$1 AND world_id=$2', [account, worldId])).rowCount) return renderCommandText('👤 You already have a character. Try [[me]]');
     if ((await db.query('SELECT 1 FROM characters WHERE world_id=$1 AND lower(name)=lower($2)', [worldId, name])).rowCount) return '🏷️ That name is taken';
     if (!found) {
       await db.query('INSERT INTO player_accounts(id, global_player_code) VALUES ($1,$2)', [account, `P${account.replaceAll('-', '').slice(0, 20)}`]);
@@ -42,7 +43,7 @@ async function join(pool: pg.Pool, worldId: string, m: Message, name: string, ci
     await db.query(`INSERT INTO game_events(world_id, city_id, actor_character_id, event_type, visibility, payload)
       VALUES ($1,$2,$3,'character.created','public',$4)`, [worldId, c.city_id, c.id, { text: `🆕 ${name} arrived in town` }]);
     const city = (await db.query('SELECT name FROM cities WHERE id=$1', [c.city_id])).rows[0].name;
-    return `👋 Welcome to ${city}, ${name}! You have ${config.startingCash}. Try ?look, ?hustle, ?jobs or ?help`;
+    return renderCommandText(`👋 Welcome to ${city}, ${name}! You have ${config.startingCash}. Try [[look]], [[hustle]], [[jobs]] or [[help]]`);
   });
 }
 
@@ -54,7 +55,7 @@ export async function handleMessage(pool: pg.Pool, worldId: string, m: Message, 
     return { text, private: false, action: 'player.join', ok: text.startsWith('👋') };
   }
   const who = (await pool.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=$2', [m.provider, m.userId])).rows[0];
-  if (!who) return { text: '👤 No character yet. ?join <name>', private: false, action: 'player.join', ok: false };
+  if (!who) return { text: renderCommandText('👤 No character yet. [[join]] <name>'), private: false, action: 'player.join', ok: false };
   const result = await execute(pool, { accountId: who.account_id, worldId, input: m.text, requestId: stableId(m.provider, m.messageId) }, options);
   return { text: toText(result), private: (!!result.action&&PRIVATE.has(result.action)) || (result.success&&result.action==='shop.buy'&&result.data.key==='seeds'), action: result.action ?? 'help.unknown', ok: result.success, visual: presentation(result) };
 }

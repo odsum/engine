@@ -410,3 +410,32 @@ test('NPC robberies target only active players, respect wallet cap and victim co
   assert.equal((await q('SELECT status FROM characters WHERE id=$1',[caseRow.character_id]))[0].status,'jailed');
   assert.ok((await q("SELECT 1 FROM arrests WHERE character_id=$1 AND officer_id IS NOT NULL AND reason_code='npc_patrol'",[caseRow.character_id])).length);
 });
+
+test('city power: migration, XP standings, one event claim and secret weekly ballot',async()=>{
+  await pool.query(readFileSync(new URL('../db/008_city_power.sql',import.meta.url),'utf8'));
+  await ok('power-candidate','?join Councillor Ava',/Welcome/);
+  await ok('power-voter','?join Voter Ben',/Welcome/);
+  await set('Councillor Ava','experience',110);await set('Councillor Ava','level',2);
+  await set('Voter Ben','experience',110);await set('Voter Ben','level',2);
+  await ok('power-candidate','?apply politician',/City Councillor/);
+  await ok('power-candidate','?work',/Civic Leadership/);
+  await ok('power-candidate','?campaign',/ballot/);
+  await ok('power-candidate','?campaign',/already/);
+  await ok('power-voter','?election',/Councillor Ava/);
+  await ok('power-candidate','?vote Councillor Ava',/another candidate/);
+  await ok('power-voter','?vote Councillor Ava',/private ballot/);
+  await ok('power-voter','?vote Councillor Ava',/already voted/);
+  const candidate=await idOf('Councillor Ava');
+  const before=(await q('SELECT experience FROM characters WHERE id=$1',[candidate]))[0].experience;
+  await tick(pool,world,{rng:win,simulateNpc:false});
+  await ok('power-candidate','?event',/challenge/);
+  const [a,b]=await Promise.all([say('power-candidate','?challenge'),say('power-candidate','?challenge')]);
+  assert.equal([a,b].filter(s=>s.includes('+45 XP')).length,1);
+  assert.equal([a,b].filter(s=>s.includes('already completed')).length,1);
+  assert.equal((await q('SELECT experience FROM characters WHERE id=$1',[candidate]))[0].experience-before,45);
+  await ok('power-candidate','?career',/City rank #/);
+  const board=await say('power-candidate','?ranks');
+  assert.match(board,/City power rankings/);
+  assert.doesNotMatch(board,/Wallet|Bank|Voter Ben.*voted/);
+  assert.match(await say('power-candidate','?election'),/Mayor: Vacant/);
+});

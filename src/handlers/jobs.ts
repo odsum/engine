@@ -58,6 +58,9 @@ const shiftTasks:Record<string,string[]> = {
   clerk:['Served customers','Restocked the shelves'],
   mechanic:['Finished a repair','Serviced a vehicle'],
   teacher:['Taught a class','Helped students with an assignment'],
+  entrepreneur:['Managed a storefront','Negotiated a supplier contract','Helped a local business expand'],
+  producer:['Coordinated a film shoot','Produced a neighbourhood showcase','Completed an event commission'],
+  politician:['Hosted a public meeting','Reviewed a neighbourhood proposal','Helped resolve a constituent request'],
   police:['Completed a beat patrol','Processed case paperwork'],
 };
 export async function work(ctx: Ctx) {

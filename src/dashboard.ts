@@ -1,7 +1,8 @@
 // Read-only city operator snapshot. This is not a player profile or an audit-log endpoint.
-// Personal fields are never selected: no balances, inventory, HP, XP, private events or command history.
+// No balances, inventory, HP, private events or command history. Only explicitly public rankings include XP.
 import type pg from 'pg';
 import { transaction } from './db.ts';
+import { standings, electionBoard } from './handlers/power.ts';
 import { publicEventText } from './relay-policy.ts';
 
 type Options = { worldId:string; cityId:string; provider:string; active:Set<string>; operators:Set<string> };
@@ -11,7 +12,7 @@ export async function dashboardSnapshot(pool:pg.Pool, o:Options) {
       'SELECT c.name,c.status,w.status AS world_status FROM cities c JOIN worlds w ON w.id=c.world_id WHERE c.id=$1 AND c.world_id=$2',
       [o.cityId,o.worldId])).rows[0];
     if(!city)throw new Error('city unavailable');
-    const people=(await db.query(`SELECT c.name,a.is_npc,d.slug AS district_slug,d.name AS district,
+    const people=(await db.query(`SELECT c.name,a.is_npc,c.account_id,d.slug AS district_slug,d.name AS district,
       CASE WHEN a.is_npc THEN c.status END AS npc_status,
       CASE WHEN a.is_npc THEN (SELECT j.title FROM employment_records e JOIN job_definitions j ON j.id=e.job_id
         WHERE e.character_id=c.id AND e.status='active' ORDER BY e.id LIMIT 1) END AS npc_job,
@@ -45,7 +46,11 @@ export async function dashboardSnapshot(pool:pg.Pool, o:Options) {
     const publicNews=(await db.query(`SELECT event_type AS type,payload->>'text' AS text,created_at AS at
       FROM game_events WHERE world_id=$1 AND city_id=$2 AND visibility='public' AND jsonb_typeof(payload->'text')='string'
       ORDER BY id DESC LIMIT 12`,[o.worldId,o.cityId])).rows;
+    const excluded=people.filter(p=>!p.is_npc&&o.operators.has(p.username)).map(p=>p.account_id).filter(Boolean);
+    const power=await standings({db},o.worldId,o.cityId,excluded);
+    const election=await electionBoard({db},o.cityId,excluded);
     return {
+      power,election,
       city:{name:city.name,status:city.status,worldStatus:city.world_status},
       stats:{players:players.length,activePlayers:players.filter(p=>p.active).length,npcs:npcs.length,
         businesses:Number(counts.businesses),availableMissions:Number(counts.missions_available),activeMissions:Number(counts.missions_active),

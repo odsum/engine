@@ -8,7 +8,7 @@ import type { Rng } from './core.ts';
 
 // accountId comes from the adapter's authentication, never from the player's payload.
 export type Request = { accountId: string; worldId: string; requestId?: string; input: Input };
-export type Options = { rng?: Rng };
+export type Options = { rng?: Rng; excludedAccounts?: string[] };
 export type Result =
   | { success: true; action: string; data: any }
   | { success: false; action: string | null; error: { code: string; details: Record<string, unknown> } };
@@ -32,7 +32,7 @@ async function rateLimit(pool: pg.Pool, accountId: string, worldId: string) {
   if (r.rows[0]?.hits > c.rateLimitMax) throw new GameError('RATE_LIMITED');
 }
 
-async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng): Promise<Result> {
+async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng, excludedAccounts?: string[]): Promise<Result> {
   const account = (await db.query('SELECT status, is_npc FROM player_accounts WHERE id=$1', [req.accountId])).rows[0];
   if (!account || account.is_npc) throw new GameError('UNAUTHORIZED');
   if (account.status !== 'active') throw new GameError('FORBIDDEN');
@@ -77,7 +77,7 @@ async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng):
     if (cd) throw new GameError('COOLDOWN_ACTIVE', { retryAfterSeconds: cd.wait });
   }
 
-  const data = await command.handler({ db, config, rng, requestId: req.requestId ?? '', character }, params);
+  const data = await command.handler({ db, config, rng, requestId: req.requestId ?? '', character, excludedAccounts }, params);
   // Never extend recent activity for a background profile/look refresh, failed
   // command, or replay. Only actual game mutations make a player an NPC target.
   if (mutation) await db.query('UPDATE characters SET last_played_at=now() WHERE id=$1',[character.id]);
@@ -105,7 +105,7 @@ export async function execute(pool: pg.Pool, req: Request, options: Options = {}
     const parsed = parse(req.input);
     action = parsed.command.name;
     // Success is returned only after COMMIT.
-    return await transaction(pool, (db) => run(db, req, parsed, options.rng ?? Math.random));
+    return await transaction(pool, (db) => run(db, req, parsed, options.rng ?? Math.random, options.excludedAccounts));
   } catch (e: any) {
     if (e instanceof GameError) {
       if (e.code === 'FORBIDDEN') {

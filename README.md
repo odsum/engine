@@ -86,18 +86,18 @@ Run one engine process: leases and presence are currently in memory.
 Use a separate test database if you do not want test data in your live DB.
 
 ```sh
-npm run play
+GAME_PREFIX='!' npm run play
 ```
 
 Type lines into the terminal under a simulated username:
 
 ```text
-alice: ?join Alice
-alice: ?look
-alice: ?help
-alice: ?hustle
-bob: ?join Bob
-bob: ?jobs
+alice: !join Alice
+alice: !look
+alice: !help
+alice: !hustle
+bob: !join Bob
+bob: !jobs
 ```
 
 Use Ctrl+D to exit. Console players use the separate console world/provider,
@@ -113,10 +113,10 @@ not live StumbleChat identities. Migrations still run against the configured DB.
 4. Under **Game server**, enter `http://127.0.0.1:8787` for a local engine or
    the deployed HTTPS address; press **Connect** and approve the host permission.
 5. Reload the room. DAYZVIEW enters the city and attempts to join using your account.
-   Try `?look`, `?help`, `?hustle`. If auto-join cannot select a name, use `?join Alice`.
+   Try `look`, `help`, `hustle`. If auto-join cannot select a name, use `join Alice`.
    The sidebar's player, work, market and notifications views use your own character.
 
-The prefix can be changed in the toolbar. Examples here use the default `?`;
+The toolbar popup is the sole prefix editor. Command names below omit punctuation;
 DAYZVIEW converts your chosen prefix to the engine's canonical syntax.
 No room bot key is necessary for ordinary player mode.
 
@@ -166,11 +166,11 @@ In the DAYZVIEW toolbar:
    displays city statistics, public player/NPC rosters and settings. Keep the hosting tab open.
 
 From a **different** signed-in account in the room (no extension needed), send
-`?help` for the short public guide and `?hustle` to join or view missions.
-Use your configured prefix, not necessarily `?`. Send a native test PM **from
+`help` for the short public guide and `hustle` to join or view missions.
+Prepend your configured prefix. Send a native test PM **from
 the host to that consenting participant** to calibrate private-message transport;
-confirm the relay reports public + private, then test `?help full`, `?me` and
-`?bank`. These return privately. A PM-originated request always replies by PM.
+confirm the relay reports public + private, then test `help full`, `me` and
+`bank`. These return privately. A PM-originated request always replies by PM.
 
 The host's dashboard never loads their player profile while hosting. It does
 not return personal balances, bags, private news or command history. Native
@@ -200,17 +200,17 @@ Earn character XP from regular missions first. When eligible:
 
 | Game command | Action |
 | --- | --- |
-| `?apply dealer` | Enter the Street Plug career (quit another job first) |
-| `?go industrial`, `?shop` | Visit The Velvet Room dealer shop |
-| `?buy seeds 1` | Buy virtual Kush Seeds (25 game credits each by default) |
-| `?plant 1` | Spend a seed to start a virtual plot in that district |
-| `?grow` | List your plot IDs, virtual readiness, location, and Growing skill |
-| `?harvest <plot>` | Claim a ready plot's Kush while in its district |
-| `?deal greenleaf 2` | Sell existing game inventory into the dealer market (`weed` is an alias) |
-| `?skills` | See Growing and Street Trade levels and skill XP |
-| `?grow abandon <plot>` | Remove your plot and free its slot, without a refund |
+| `apply dealer` | Enter the Street Plug career (quit another job first) |
+| `go industrial`, `shop` | Visit The Velvet Room dealer shop |
+| `buy seeds 1` | Buy virtual Kush Seeds (25 game credits each by default) |
+| `plant 1` | Spend a seed to start a virtual plot in that district |
+| `grow` | List your plot IDs, virtual readiness, location, and Growing skill |
+| `harvest <plot>` | Claim a ready plot's Kush while in its district |
+| `deal greenleaf 2` | Sell existing game inventory into the dealer market (`weed` is an alias) |
+| `skills` | See Growing and Street Trade levels and skill XP |
+| `grow abandon <plot>` | Remove your plot and free its slot, without a refund |
 
-Aliases: `?grow status`, `?grow plant 1`, `?grow harvest <plot>`.
+Aliases: `grow status`, `grow plant 1`, `grow harvest <plot>`.
 Default plot timer: 600 seconds of real elapsed **game time**, configurable with
 `growCycleSeconds` in `worlds.config`. Progress and readiness persist over
 disconnects/restarts; plot inventory is awarded only once on harvest.
@@ -237,10 +237,10 @@ the player panel and Market, and a harvest shortcut for ready local plots.
 
 ## 7. More commands and game configuration
 
-Start with `?help`, `?jobs`, `?apply dj`, `?work`, or `?hustle` → `?gig <id>`. Manual accept, buy, travel and deliver remain optional. Other systems: jobs and wages, bank and bag,
+Start with `help`, `jobs`, `apply dj`, `work`, or `hustle` → `gig <id>`. Manual accept, buy, travel and deliver remain optional. Other systems: jobs and wages, bank and bag,
 NPC and player police, wanted levels, jail and bail, crews and heists,
 weapon/equipment durability, licences, repairs and fictional item effects.
-Use `?help` for current commands and syntax.
+Use `help` for current commands and syntax.
 
 Content defaults are in `src/content.ts`; balance defaults in `src/config.ts`.
 Each world's JSON `worlds.config` can override them. Seeding adds missing
@@ -307,16 +307,16 @@ and verify that private career commands do not appear in public chat.
 
 The first playable loops from the original urban-city blueprint are deliberately
 short. All money, skills, time and outcomes remain server-side. Examples use
-the engine's canonical `?`; DAYZVIEW translates the configured chat prefix.
+the engine's canonical wire notation internally; DAYZVIEW translates the configured chat prefix. The displayed commands below are bare names.
 
 | Play style | Short loop |
 | --- | --- |
-| Employment | `?jobs` → `?apply dj` → `?work` (repeat after cooldown) |
-| Creative side gigs | `?hustle` → `?gig 42` (use the listed ID, not necessarily 42) |
-| NPC contacts | `?look` → `?talk Mama Rosalia` → `?gig ID` |
-| Police career | `?cases` → `?patrol ID` (follow up once more if evidence is initially insufficient) |
-| Virtual grow production | Once a dealer at the grow shop: `?grow start 1` → `?harvest ID` when ready → `?deal greenleaf QTY` |
-| City activity | `?news` (five recent public headlines); `?me`, `?skills` and `?bank` remain personal |
+| Employment | `jobs` → `apply dj` → `work` (repeat after cooldown) |
+| Creative side gigs | `hustle` → `gig 42` (use the listed ID, not necessarily 42) |
+| NPC contacts | `look` → `talk Mama Rosalia` → `gig ID` |
+| Police career | `cases` → `patrol ID` (follow up once more if evidence is initially insufficient) |
+| Virtual grow production | Once a dealer at the grow shop: `grow start 1` → `harvest ID` when ready → `deal greenleaf QTY` |
+| City activity | `news` (five recent public headlines); `me`, `skills` and `bank` remain personal |
 
 **Gigs.** The shortcut reserves and completes a mission atomically, using held
 items first and buying only missing stock from an open business in the same
@@ -357,9 +357,43 @@ config can override `npcCycleSeconds`, `npcCrimeChance`, `npcArrestChance`,
 `npm run serve`. The new additive migration `db/007_living_city.sql`
 backfills jobs and gig templates in existing cities and adds activity timing;
 it does not reset characters, wallet balances, skills or plots. Restart
-DAYZVIEW on 0.17.17 as well. Tests: `npm test` requires a real PostgreSQL
+DAYZVIEW on 0.17.18 as well. Tests: `npm test` requires a real PostgreSQL
 instance with permissions to create temporary test databases. Do not run
 tests against a production-only database account.
 
 The larger outline's property, business ownership, elections and stock-market
 systems are intentionally later work, to keep the current city loop easy to play.
+
+## 0.17.18 — City power and civic leadership
+
+All command names below are unprefixed; use the toolbar popup's selected prefix
+when typing in chat. The engine keeps its existing wire protocol for older
+adapters. The console adapter independently accepts `GAME_PREFIX` for local
+testing. No server-side prefix configuration is required for DAYZVIEW.
+
+| Goal | Short gameplay loop |
+| --- | --- |
+| City Boss | `ranks` — top five by total character XP, with equal XP sharing rank |
+| Personal progression | `career` — current city rank, job and strongest skills |
+| Skill champion | `skills`, `work` or `gig ID` — independent career skill progress |
+| Community opportunities | `event` → `challenge` (one per character per 30-minute window, fixed 45 XP, 1 reputation and 12–18 skill XP) |
+| Business/creative | At level 2, `apply entrepreneur` or `apply producer` → `work` |
+| Streetwise | Successful NPC encounters and shop theft earn bounded XP; successful heists train Streetwise |
+| Politics | At level 2, `apply politician` → `work` to train Civic Leadership |
+| Election | As councillor, `campaign`; established level 2 players use `election` → `vote NAME` |
+
+Events rotate by city and are optional; no purchase, streak, randomized payout,
+or penalty for missing a window. Election rounds begin Mondays at 00:00 UTC.
+One candidacy and one vote per character per weekly round across cities, no self-votes, no voting
+rewards. The previous round's unique highest vote-getter becomes honorary
+Mayor; ties and zero ballots leave the title vacant. No moderation, money
+or police powers are granted. NPCs do not rank or vote; active host accounts are excluded from current rankings and candidacy lists. Street-crime XP shares a 120-second reward cooldown; PvP fights and muggings do not award progression, preventing direct PvP XP farming. The public board lists
+in-game names, XP, level, job and skill champions; ballots, personal career
+details, finances and inventory remain private. Native bot PMs can be read by
+the host; players with no PM transport cannot cast a private ballot.
+
+DAYZVIEW's player side panel now has a Power section, with action buttons
+for events and elections. The operator dashboard displays public rankings and
+election candidates; the prefix is edited only in the popup. Ordinary chat
+still uses the native transport in both layouts. The floating message dock
+no longer contains game shortcut buttons; game actions are in the side menus.

@@ -1,3 +1,5 @@
+import { wireCommand } from './command-text.ts';
+import * as power from './handlers/power.ts';
 import * as city from './handlers/city.ts';
 import * as jobs from './handlers/jobs.ts';
 import * as hustle from './handlers/hustle.ts';
@@ -31,10 +33,17 @@ function def(usage: string, name: string, description: string, type: 'query' | '
 export const COMMANDS: Command[] = [
   def('help', 'help.get', 'Quick start guide', 'query', async () => ({})),
   def('help full', 'help.full', 'List commands', 'query', async () => ({
-    commands: COMMANDS.map((c) => `?${c.aliases[0]}${Object.entries(c.parameters).map(([k, r]) => r.optional ? ` [${k}]` : ` <${k}>`).join('')}`) })),
+    commands: COMMANDS.map((c) => `${wireCommand(c.aliases[0])}${Object.entries(c.parameters).map(([k, r]) => r.optional ? ` [${k}]` : ` <${k}>`).join('')}`) })),
   def('profile|me', 'profile.get', 'Your character', 'query', city.profile),
   def('inventory|inv|bag|bags', 'inventory.list', 'Your items', 'query', city.inventory),
   def('map', 'city.map', 'Districts', 'query', city.map),
+  def('ranks|leaderboard', 'power.ranks', 'City XP leaderboard and career champions', 'query', power.ranks),
+  def('career', 'power.career', 'Your city rank and strongest skills', 'query', power.career),
+  def('event', 'power.event', 'Current city opportunity', 'query', power.event),
+  def('challenge', 'power.challenge', 'Complete the current city opportunity', 'mutation', power.challenge),
+  def('election', 'power.election', 'Current candidates and elected mayor', 'query', power.election),
+  def('campaign', 'power.campaign', 'Run for mayor (City Councillor)', 'mutation', power.campaign),
+  def('vote', 'power.vote', 'Cast a private election ballot', 'mutation', power.vote, {candidate:str}),
   def('news', 'city.news', 'Recent city news', 'query', news),
   def('talk', 'npc.talk', 'Talk to a local NPC', 'query', talk, { target: str }),
   def('look', 'city.look', 'Who and what is here', 'query', city.look),

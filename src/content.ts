@@ -54,6 +54,9 @@ export const JOBS = [
   { key: 'chef', title: 'Kitchen Chef', emoji: '🍳', type: 'shift', pay: 55, level: 1 },
   { key: 'developer', title: 'Software Developer', emoji: '💻', type: 'contract', pay: 75, level: 2 },
   { key: 'medic', title: 'Community Medic', emoji: '🩺', type: 'shift', pay: 75, level: 2 },
+  { key: 'entrepreneur', title: 'Small Business Manager', emoji: '📊', type: 'self_employed', pay: 75, level: 2 },
+  { key: 'producer', title: 'Creative Producer', emoji: '🎬', type: 'contract', pay: 75, level: 2 },
+  { key: 'politician', title: 'City Councillor', emoji: '🏛️', type: 'appointment', pay: 75, level: 2 },
   { key: 'dealer', title: 'Street Plug', emoji: '💼', type: 'dealer', pay: 0, level: 2 },
 ];
 
