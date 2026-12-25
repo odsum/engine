@@ -29,8 +29,18 @@ const money = async (n: string) => (await q(`SELECT COALESCE(SUM(e.amount_minor)
 const fund = async (n: string, amount: number) => q(`SELECT post_ledger_transaction($1,gen_random_uuid(),'test.fund','test',
   jsonb_build_array(jsonb_build_object('ledger_account_id',(SELECT id FROM ledger_accounts WHERE account_code='system:starting_cash'),'amount_minor',-$3::int),
     jsonb_build_object('ledger_account_id',(SELECT id FROM ledger_accounts WHERE account_code=$2),'amount_minor',$3::int)))`, [world, `wallet:${await idOf(n)}`, amount]);
-const code = async (title: string) => (await q(`SELECT m.code FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
-  WHERE m.status='available' AND t.title_template=$1 ORDER BY m.code LIMIT 1`, [title]))[0].code;
+const code = async (title: string) => {
+  // District boards rotate. Advance at most a few offer windows when a specific
+  // template is needed by an integration test; never bypass the real stock cap.
+  for(let i=0;i<5;i++){
+    const row=(await q(`SELECT m.code FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
+      WHERE m.status='available' AND t.title_template=$1 ORDER BY m.code LIMIT 1`,[title]))[0];
+    if(row)return row.code;
+    await q("UPDATE hustle_missions SET expires_at=now() WHERE status='available'");
+    await tick(pool,world,{rng:lose,simulateNpc:false});
+  }
+  throw new Error('Gig did not rotate onto board: '+title);
+};
 
 before(async () => {
   await admin.query(`CREATE DATABASE ${name}`);
@@ -50,7 +60,21 @@ test('seeding and ticking twice changes nothing', async () => {
   const first = await count();
   await seed(pool); await tick(pool, world, { rng: lose });
   assert.deepEqual(await count(), first);
-  assert.equal(first.m, MISSIONS.length*2);
+  assert.equal(first.m, 11); // Three in each of three districts, two downtown.
+});
+
+test('gig boards cap available offers per actual NPC district and travel reveals local gigs',async()=>{
+  const groups=await q(`SELECT d.slug,count(*)::int AS n,count(DISTINCT m.template_id)::int AS unique_templates FROM hustle_missions m
+    JOIN hustle_templates t ON t.id=m.template_id JOIN characters c ON c.city_id=m.city_id AND c.name=t.config->>'boss'
+    JOIN player_accounts a ON a.id=c.account_id AND a.is_npc JOIN districts d ON d.id=c.district_id
+    WHERE m.status='available' GROUP BY d.slug ORDER BY d.slug`);
+  assert.equal(groups.length,4);
+  assert.ok(groups.every(g=>g.n>=2&&g.n<=3&&g.n===g.unique_templates));
+  const board=await say('alice','?hustle');
+  assert.match(board,/Gigs · Little Italy/);assert.match(board,/go downtown/);
+  assert.doesNotMatch(board,/#\d+ Downtown Dispatch/);
+  await ok('alice','?go downtown',/Downtown/);await ok('alice','?hustle',/Downtown Dispatch/);
+  await rest();await ok('alice','?go market',/Little Italy/);
 });
 
 test('grower migration backfills existing city seed stock using stable IDs', async () => {
@@ -365,15 +389,22 @@ test('quick gigs use real supplies, award once and never teleport; creative skil
   await ok('creative','?skills',/Creative Arts Lv 2/);
   await rest();
   const task=await code('Block Party Poster'), before=await money('Creative'), message=uuid();
+  await ok('creative','?gig '+task,/go docks/);
+  await ok('creative','?accept '+task,/go docks/);
+  assert.equal(await money('Creative'),before);
+  assert.equal((await q('SELECT status FROM hustle_missions WHERE code=$1',[task]))[0].status,'available');
+  await ok('creative','?go docks',/Docks/);
   const results=await Promise.all([say('creative','?gig '+task,win,message),say('creative','?gig '+task,win,message)]);
   assert.equal(results[0],results[1]);assert.match(results[0],/complete/);
   assert.equal(await money('Creative')-before,65);
+  await rest();await ok('creative','?go market',/Little Italy/);
   const char=await idOf('Creative'), location=(await q('SELECT district_id FROM characters WHERE id=$1',[char]))[0].district_id;
   const supply=await code('Morning Sit-Down');await rest();
   const cash=await money('Creative');await ok('creative','?gig '+supply,/60 net/,win);
   assert.equal(await money('Creative')-cash,60);
   assert.equal((await q('SELECT district_id FROM characters WHERE id=$1',[char]))[0].district_id,location);
   await rest();await set('Creative','level',3);const costly=await code('White Christmas');
+  await ok('creative','?go industrial',/Foundry/);
   const wallet=await money('Creative');await ok('creative','?deposit '+wallet,/Deposited/);
   await ok('creative','?gig '+costly,/Not enough money/);
   assert.equal((await q('SELECT status FROM hustle_missions WHERE code=$1',[costly]))[0].status,'available');
@@ -403,8 +434,12 @@ test('NPC robberies target only active players, respect wallet cap and victim co
   assert.equal(await money('Victim'),after);
   await q("UPDATE police_cases SET status='closed' WHERE id<>$1",[caseRow.id]);
   await q("UPDATE police_cases SET opened_at=now()-interval '2 minutes' WHERE id=$1",[caseRow.id]);
-  await q('UPDATE police_case_suspects SET suspicion_score=80 WHERE case_id=$1',[caseRow.id]);
+  await q('UPDATE police_case_suspects SET suspicion_score=10 WHERE case_id=$1',[caseRow.id]);
+  await q('DELETE FROM wanted_status WHERE character_id=$1',[caseRow.character_id]);
   await q(`UPDATE worlds SET config='{"rateLimitMax":100000,"npcCrimeChance":0,"npcArrestChance":1}' WHERE id=$1`,[world]);
+  await q('UPDATE cities SET npc_next_at=NULL');
+  await tick(pool,world,{rng:win,activeAccountIds:[]});
+  assert.equal((await q('SELECT suspicion_score FROM police_case_suspects WHERE case_id=$1',[caseRow.id]))[0].suspicion_score,35);
   await q('UPDATE cities SET npc_next_at=NULL');
   await tick(pool,world,{rng:win,activeAccountIds:[]});
   assert.equal((await q('SELECT status FROM characters WHERE id=$1',[caseRow.character_id]))[0].status,'jailed');

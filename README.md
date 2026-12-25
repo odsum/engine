@@ -1,4 +1,4 @@
-# NSSGames — Hustle city engine
+# NSSGames — HU$TLE city engine
 
 A persistent multiplayer text RPG. The Node.js engine owns the game rules, database,
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
@@ -397,3 +397,23 @@ for events and elections. The operator dashboard displays public rankings and
 election candidates; the prefix is edited only in the popup. Ordinary chat
 still uses the native transport in both layouts. The floating message dock
 no longer contains game shortcut buttons; game actions are in the side menus.
+
+
+## 0.17.19 — District contacts and Mo’ Money Mo’ Problems
+
+Each district has up to three available gigs, generated from active NPC bosses
+currently in that district. Available offers rotate; accepted missions are
+preserved. Downtown has two additional contacts' gigs, and the inventory
+check adds an item-free job. Travel to the contact district before accepting
+or running a gig. Use your configured prefix with `hustle`, `go downtown`
+and `gig ID`; the player UI also provides the travel and gig buttons.
+Remote districts can show available counts, not remote mission IDs.
+
+Every 250 carried credits increases NPC target weight by one, capped at three.
+A high-risk wallet also modestly increases the chance that an eligible
+active player is chosen instead of an NPC. Banked credits are excluded.
+Existing grace, cooldowns, loss caps, and active-player rules still apply.
+NPC patrol suspicion updates now use explicit integer parameter types.
+
+Back up the database and restart the engine normally. Migration
+`db/009_district_gigs.sql` adds templates to existing cities without a reset.

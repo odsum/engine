@@ -9,6 +9,14 @@ const pick = <T>(w:World, list:T[]):T|undefined => list.length ? list[between(w.
 export function npcLoot(cash:number, cap:number, percent:number) {
   return Math.max(0,Math.min(cash,Math.max(0,Math.floor(cap)),Math.floor(cash*Math.max(0,Math.min(100,percent))/100)));
 }
+// Carried credits attract attention, bank balances never participate in this calculation.
+export const cashRisk = (cash:number) => 1 + Math.min(2, Math.max(0, Math.floor(cash/250)));
+export const playerTargetChance = (base:number, risk:number) => base<=0?0:Math.min(1,base+(1-base)*.15*(risk-1));
+export function weightedTarget<T>(rng:()=>number, list:T[], weight:(item:T)=>number):T|undefined {
+  let roll=rng()*list.reduce((sum,item)=>sum+weight(item),0);
+  for(const item of list){roll-=weight(item);if(roll<0)return item;}
+  return list.at(-1);
+}
 export const robberyChance = (security:number) => Math.max(.15, Math.min(.8,.85-security/125));
 
 async function victimCooldown(w:World,v:Character) {
@@ -48,7 +56,14 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
         // player can be targeted. Movement is within this fictional city.
         const npcVictims=residents.filter(c=>c.is_npc&&c.id!==crook.id&&!names.includes(c.name)&&!NPCS.some(n=>n.name===c.name&&n.role==='police'));
         const humans=residents.filter(c=>eligibleIds.has(c.id));
-        const victim=pick(w,w.rng()<w.config.npcPlayerTargetChance && humans.length ? humans : npcVictims);
+        const balances=humans.length&&w.config.npcPlayerTargetChance>0 ? await all(w.db,`SELECT l.character_id,COALESCE(SUM(e.amount_minor),0)::bigint AS cash
+          FROM ledger_accounts l LEFT JOIN transaction_entries e ON e.ledger_account_id=l.id
+          WHERE l.world_id=$1 AND l.account_kind='wallet' AND l.character_id=ANY($2::uuid[])
+          GROUP BY l.character_id`,[worldId,humans.map(h=>h.id)]) : [];
+        const carried=new Map(balances.map(row=>[row.character_id,Number(row.cash)]));
+        const risk=(h:Resident)=>cashRisk(carried.get(h.id)??0);
+        const chance=playerTargetChance(w.config.npcPlayerTargetChance,Math.max(1,...humans.map(risk)));
+        const victim=w.rng()<chance&&humans.length ? weightedTarget(w.rng,humans,risk) : pick(w,npcVictims);
         if(victim){
           const moved={...crook,district_id:victim.district_id};
           await w.db.query('UPDATE characters SET district_id=$2 WHERE id=$1',[crook.id,victim.district_id]);
@@ -97,7 +112,7 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
     await w.db.query('UPDATE characters SET district_id=$2 WHERE id=$1',[officer.character_id,suspect.district_id]);
     if(suspect.wanted<3 && suspect.suspicion_score<w.config.arrestSuspicion){
       const score=Math.min(100,suspect.suspicion_score+25);
-      await w.db.query(`UPDATE police_case_suspects SET suspicion_score=$3,status=CASE WHEN $3 >= $4 THEN 'prime_suspect' ELSE 'active_suspect' END,updated_at=now()
+      await w.db.query(`UPDATE police_case_suspects SET suspicion_score=$3::integer,status=CASE WHEN $3::integer >= $4::integer THEN 'prime_suspect' ELSE 'active_suspect' END,updated_at=now()
         WHERE case_id=$1 AND character_id=$2`,[suspect.case_id,suspect.id,score,w.config.arrestSuspicion]);
       if(score<w.config.arrestSuspicion)continue;
     }

@@ -7,6 +7,7 @@ import { all, one, emit, type World, type Character } from './core.ts';
 import { simulateCity, type NpcScope } from './npc.ts';
 import { rotateChallenges } from './handlers/power.ts';
 import { settleEffects } from './gear.ts';
+import { refreshGigBoard } from './gig-board.ts';
 
 export async function tick(pool: pg.Pool, worldId: string, options: Options & NpcScope = {}) {
   return transaction(pool, async (db) => {
@@ -17,17 +18,6 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options & Np
     await db.query(`UPDATE hustle_missions SET status = CASE WHEN status='available' THEN 'expired' ELSE 'failed' END
       WHERE world_id=$1 AND ((status='available' AND expires_at<=clock_timestamp())
         OR (status IN ('accepted','in_progress') AND deadline_at<=clock_timestamp()))`, [worldId]);
-
-    // Keep each boss stocked with offers.
-    await db.query(
-      `INSERT INTO hustle_missions(template_id, world_id, city_id, target_business_id, item_id, required_quantity,
-         reward_minor, xp_reward, reputation_reward, expires_at)
-       SELECT t.id, t.world_id, b.city_id, b.id, t.item_id, t.min_quantity, t.base_reward_minor, t.xp_reward,
-         t.reputation_reward, now() + interval '1 hour'
-       FROM hustle_templates t JOIN businesses b ON b.id=(t.config->>'to')::uuid
-       CROSS JOIN LATERAL generate_series(1, GREATEST(0, $2 - (SELECT count(*) FROM hustle_missions m
-         WHERE m.template_id=t.id AND m.status='available'))::int)
-       WHERE t.world_id=$1 AND t.active`, [worldId, w.config.missionsPerTemplate]);
 
     // Jail releases.
     const freed: Character[] = await all(db,
@@ -70,6 +60,7 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options & Np
       AND business_id IN (SELECT id FROM businesses WHERE world_id=$1)`, [worldId]);
 
     await simulateCity(w,worldId,options);
+    await refreshGigBoard(db,worldId);
     await rotateChallenges(w,worldId,options.activeCityIds);
   });
 }

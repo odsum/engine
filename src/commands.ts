@@ -79,7 +79,7 @@ export const COMMANDS: Command[] = [
   def('work', 'job.work', 'Work a shift', 'mutation', jobs.work, {}, { cooldownKey: 'workCooldownSeconds' }),
   def('quit', 'job.quit', 'Leave your job', 'mutation', jobs.quit),
   def('hustle|hustle list', 'hustle.list', 'Missions', 'query', hustle.list),
-  def('gig|hustle run', 'hustle.quick', 'Finish a city gig in one action (buys missing goods)', 'mutation', hustle.quick, { mission_id: num }, { cooldownKey: 'gigCooldownSeconds' }),
+  def('gig|hustle run', 'hustle.quick', 'Finish a gig at its NPC contact (buys missing goods)', 'mutation', hustle.quick, { mission_id: num }, { cooldownKey: 'gigCooldownSeconds' }),
   def('hustle accept|accept', 'hustle.accept', 'Accept a mission', 'mutation', hustle.accept, { mission_id: num }, { cooldownKey: 'acceptCooldownSeconds' }),
   def('hustle complete|deliver', 'hustle.complete', 'Complete a mission', 'mutation', hustle.complete, { mission_id: num }),
   def('fight', 'crime.fight', 'Attack someone here', 'mutation', crime.fight, { target: str }, { cooldownKey: 'crimeCooldownSeconds' }),

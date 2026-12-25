@@ -72,6 +72,9 @@ export const MISSIONS = [
   { key: 'city_story', title: 'Neighbourhood Feature', emoji: '📰', boss: 'Sal the Clerk', item: null, quantity: 1, to: 'grocery', reward: 60, xp: 35, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'communication' },
   { key: 'kitchen', title: 'Lunch Rush', emoji: '🍳', boss: 'Mama Rosalia', item: null, quantity: 1, to: 'diner', reward: 60, xp: 35, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'hospitality' },
   { key: 'tech_support', title: 'Fix the Till', emoji: '💻', boss: 'Vince "The Wrench"', item: null, quantity: 1, to: 'garage', reward: 90, xp: 45, rep: 1, level: 2, minutes: 15, heat: 0, skill: 'technology' },
+  { key: 'downtown_dispatch', title: 'Downtown Dispatch', emoji: '🛵', boss: 'Dee the Mule', item: null, quantity: 1, to: 'diner', reward: 60, xp: 35, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'logistics' },
+  { key: 'office_errand', title: 'Office Errand', emoji: '📋', boss: 'Dee the Mule', item: null, quantity: 1, to: 'bank', reward: 55, xp: 35, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'communication' },
+  { key: 'inventory_check', title: 'Inventory Check', emoji: '📦', boss: 'Gus "The Broker"', item: null, quantity: 1, to: 'hardware', reward: 65, xp: 40, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'logistics' },
   { key: 'white_winter', title: 'White Christmas', emoji: '❄️', boss: 'Gus "The Broker"', item: 'halo', quantity: 2, to: 'diner', reward: 540, xp: 180, rep: 5, level: 3, minutes: 20, heat: 28 },
 ];
 

@@ -3,35 +3,54 @@ import { one, all, emit, addHeat, removeItem, transfer, system, wallet, grantXp,
 import { effect } from '../gear.ts';
 import { buy } from './city.ts';
 import { isSkill, learn } from '../skills.ts';
+import { GIG_CONTACTS, DISTRICT_GIG_LIMIT } from '../gig-board.ts';
 
 export async function list(ctx: Ctx) {
   const c = ctx.character;
-  const missions = await all(ctx.db,
-    `SELECT code, title, boss, item, quantity, "dropAt", "dropPlace", reward, xp, status, skill FROM (
-       SELECT m.code, t.title_template AS title, t.config->>'boss' AS boss, i.name AS item, m.required_quantity AS quantity,
-              d.name AS "dropAt", b.name AS "dropPlace", m.reward_minor AS reward, m.xp_reward AS xp, m.status, t.config->>'skill' AS skill,
-              t.recommended_level AS lvl,
-              row_number() OVER (PARTITION BY m.template_id, m.status ORDER BY m.code) AS n
-       FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
-       LEFT JOIN items i ON i.id=m.item_id LEFT JOIN businesses b ON b.id=m.target_business_id
-       LEFT JOIN districts d ON d.id=b.district_id
-       WHERE m.world_id=$1 AND m.city_id=$2 AND (
-         (m.status='available' AND m.expires_at > clock_timestamp() AND t.recommended_level <= $3)
-         OR (m.assigned_character_id=$4 AND m.status IN ('accepted','in_progress') AND m.deadline_at > clock_timestamp()))
-     ) x WHERE n=1 ORDER BY (status='available'), lvl, (skill IS NULL), code`, [c.world_id, c.city_id, c.level, c.id]);
-  return { missions };
+  const here = await one(ctx.db,'SELECT name,slug FROM districts WHERE id=$1',[c.district_id]);
+  const rows = await all(ctx.db,
+    `WITH contacts AS (${GIG_CONTACTS})
+     SELECT m.code, t.title_template AS title, t.config->>'boss' AS boss, i.name AS item, m.required_quantity AS quantity,
+            d.name AS "dropAt", d.slug AS "dropSlug", b.name AS "dropPlace", m.reward_minor AS reward, m.xp_reward AS xp,
+            m.status,t.config->>'skill' AS skill,g.district AS "bossDistrict",g.district_slug AS "bossSlug",
+            COALESCE(g.district_id=$5,false) AS here
+     FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
+     LEFT JOIN contacts g ON g.template_id=t.id AND g.city_id=m.city_id
+     LEFT JOIN items i ON i.id=m.item_id LEFT JOIN businesses b ON b.id=m.target_business_id
+     LEFT JOIN districts d ON d.id=b.district_id
+     WHERE m.world_id=$1 AND m.city_id=$2 AND (
+       (m.status='available' AND m.expires_at>clock_timestamp() AND t.recommended_level <= $3 AND g.district_id=$5)
+       OR (m.assigned_character_id=$4 AND m.status IN ('accepted','in_progress') AND m.deadline_at>clock_timestamp()))
+     ORDER BY (m.status='available'),t.recommended_level,m.code LIMIT $6::int`,
+     [c.world_id,c.city_id,c.level,c.id,c.district_id,DISTRICT_GIG_LIMIT+ctx.config.maxActiveMissions]);
+  const missions=[...rows.filter(m=>m.status!=='available'),...rows.filter(m=>m.status==='available').slice(0,DISTRICT_GIG_LIMIT)];
+  const nearby=await all(ctx.db,`WITH contacts AS (${GIG_CONTACTS})
+    SELECT g.district AS name,g.district_slug AS slug,LEAST(count(*),3)::int AS count
+    FROM contacts g JOIN hustle_missions m ON m.template_id=g.template_id AND m.city_id=g.city_id
+    WHERE g.city_id=$1 AND g.district_id<>$2 AND g.recommended_level<=$3
+      AND m.status='available' AND m.expires_at>clock_timestamp()
+    GROUP BY g.district,g.district_slug ORDER BY g.district`,[c.city_id,c.district_id,c.level]);
+  return {missions,district:here?.name,districtSlug:here?.slug,nearby};
 }
 
 async function lock(ctx: Ctx, code: number) {
   const m = await one(ctx.db,
-    `SELECT m.*, t.recommended_level, t.time_limit_seconds, t.config AS template, b.district_id AS target_district,
+    `WITH contacts AS (${GIG_CONTACTS})
+     SELECT m.*, t.recommended_level, t.time_limit_seconds, t.config AS template, b.district_id AS target_district,
+            g.district_id AS boss_district,g.district AS boss_name,g.district_slug AS boss_slug,
             m.expires_at <= clock_timestamp() AS offer_expired, m.deadline_at <= clock_timestamp() AS past_deadline
      FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
      LEFT JOIN businesses b ON b.id=m.target_business_id
+     LEFT JOIN contacts g ON g.template_id=t.id AND g.city_id=m.city_id
      WHERE m.code=$1 AND m.world_id=$2 AND m.city_id=$3 FOR UPDATE OF m`,
     [code, ctx.character.world_id, ctx.character.city_id]);
   if (!m) throw new GameError('MISSION_NOT_FOUND');
   return m;
+}
+
+function requireContact(c:Ctx['character'],m:any){
+  if(!m.boss_district)throw new GameError('GIG_CONTACT_UNAVAILABLE');
+  if(m.boss_district!==c.district_id)throw new GameError('GIG_WRONG_DISTRICT',{district:m.boss_name,slug:m.boss_slug,boss:m.template.boss});
 }
 
 export async function accept(ctx: Ctx, p: Params) {
@@ -40,6 +59,7 @@ export async function accept(ctx: Ctx, p: Params) {
   if (e?.item_key === 'halo' && !e.boosting && e.blocked) throw new GameError('TOO_GROGGY');
   if (m.status === 'expired' || (m.status === 'available' && m.offer_expired)) throw new GameError('MISSION_EXPIRED');
   if (m.status !== 'available') throw new GameError('MISSION_UNAVAILABLE');
+  requireContact(c,m);
   if (c.level < m.recommended_level) throw new GameError('LEVEL_TOO_LOW', { required: m.recommended_level });
   const active = await one(ctx.db, `SELECT count(*) AS n FROM hustle_missions WHERE assigned_character_id=$1
     AND status IN ('accepted','in_progress') AND deadline_at > clock_timestamp()`, [c.id]);
@@ -92,6 +112,7 @@ export async function quick(ctx: Ctx, p: Params) {
   else if (m.assigned_character_id!==c.id) throw new GameError('MISSION_NOT_FOUND');
   if (!['available','accepted','in_progress'].includes(m.status)) throw new GameError(m.status==='completed'?'ALREADY_COMPLETED':'MISSION_UNAVAILABLE');
   if (m.past_deadline) throw new GameError('MISSION_EXPIRED');
+  requireContact(c,m);
   if (m.template.heat && await isOfficer(ctx,c.id)) throw new GameError('OFFICERS_CANNOT');
   const e=await effect(ctx,c.id);
   if(e?.item_key==='halo'&&!e.boosting&&e.blocked)throw new GameError('TOO_GROGGY');

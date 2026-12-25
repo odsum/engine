@@ -35,6 +35,7 @@ export function presentation(r: Result): Visual | undefined {
   } else if (r.action === 'job.list') {
     v.subjects = (d.jobs ?? []).map((j: any) => find('job', j.key)).filter(Boolean);
   } else if (r.action === 'hustle.list') {
+    if(typeof d.districtSlug==='string'&&typeof d.district==='string')v.district={slug:d.districtSlug,name:d.district};
     v.subjects = (d.missions ?? []).map((m: any) => find('mission', m.title) ?? find('npc', m.boss)).filter(Boolean);
   } else {
     const action = r.action.split('.')[0];

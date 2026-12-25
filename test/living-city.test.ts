@@ -4,7 +4,7 @@ import {parse,COMMANDS} from '../src/commands.ts';
 import {toText} from '../src/format.ts';
 import {canUsePublicTransport,relayReply} from '../src/relay-policy.ts';
 import {careerBonus,careerSkill,skillProgress} from '../src/skills.ts';
-import {npcLoot,robberyChance,simulateCity} from '../src/npc.ts';
+import {npcLoot,robberyChance,simulateCity,cashRisk,playerTargetChance,weightedTarget} from '../src/npc.ts';
 import {DEFAULTS} from '../src/config.ts';
 import {JOBS,MISSIONS} from '../src/content.ts';
 
@@ -47,4 +47,34 @@ test('NPC tick is disabled at room registration and scopes eligible cities at th
   await simulateCity(w,'world',{simulateNpc:false});assert.equal(calls.length,0);
   await simulateCity(w,'world',{activeCityIds:[],activeAccountIds:[]});
   assert.equal(calls.length,1);assert.match(calls[0].sql,/npc_next_at/);assert.deepEqual(calls[0].args,['world',[]]);
+});
+
+test('NPC patrol raises suspicion with integer parameters when a case needs further investigation',async()=>{
+  const calls:any[]=[];
+  const w:any={
+    config:{...DEFAULTS,npcCrimeChance:0,npcArrestChance:1,arrestSuspicion:65},
+    rng:()=>0.5,requestId:null,
+    db:{query:async(sql:string,args:unknown[])=>{
+      calls.push({sql,args});
+      let rows:any[]=[];
+      if(sql.includes('SELECT id FROM cities'))rows=[{id:'city'}];
+      else if(sql.includes('SELECT o.id,c.id AS character_id'))rows=[{id:'officer',character_id:'cop',name:'Officer'}];
+      else if(sql.includes('LEFT JOIN LATERAL'))rows=[{id:'suspect',district_id:'district',case_id:'case',wanted:1,suspicion_score:20,is_npc:true}];
+      return {rows};
+    }}
+  };
+  await simulateCity(w,'world');
+  const update=calls.find(x=>x.sql.includes('UPDATE police_case_suspects'));
+  assert.ok(update);
+  assert.match(update.sql,/suspicion_score=\$3::integer/);
+  assert.match(update.sql,/CASE WHEN \$3::integer >= \$4::integer/);
+  assert.deepEqual(update.args,['case','suspect',45,65]);
+});
+
+test('more carried money increases target risk but keeps the player-target switch and risk cap',()=>{
+  assert.equal(cashRisk(0),1); assert.equal(cashRisk(250),2); assert.equal(cashRisk(500),3); assert.equal(cashRisk(500000),3);
+  assert.equal(playerTargetChance(0,3),0);assert.equal(playerTargetChance(1,3),1);
+  assert.ok(playerTargetChance(.35,3)>playerTargetChance(.35,1));
+  assert.equal(weightedTarget(()=>.4,[0,500],cashRisk),500);
+  assert.equal(weightedTarget(()=>.1,[0,500],cashRisk),0);
 });

@@ -1,7 +1,7 @@
 // Balance values. A world overrides any of them through worlds.config (JSON).
 export const DEFAULTS = {
   baseXp: 100, growthFactor: 1.5, startingCash: 200,
-  maxActiveMissions: 1, missionsPerTemplate: 2,
+  maxActiveMissions: 1,
   acceptCooldownSeconds: 10, travelCooldownSeconds: 5, workCooldownSeconds: 120,
   crimeCooldownSeconds: 60, crimeRewardCooldownSeconds: 120, investigateCooldownSeconds: 30, heistCooldownSeconds: 900,
   rateLimitMax: 8, rateLimitWindowSeconds: 10,

@@ -25,7 +25,7 @@ const rows = (title: string, list: any[], line: (x: any) => string, empty: strin
 const streetProgress=(d:any)=>d.xp?' · ✨ +'+d.xp+' XP\n'+skillLine(d.skill)+up(d):'';
 
 const OK: Record<string, (d: any) => string> = {
-  'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
+  'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
   'help.full': (d) => `📖 Commands\n${d.commands.join(' · ')}`,
   'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : ''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
   'inventory.list': (d) => rows('🎒 Inventory', d.items, (i) => `${withEmoji(itemEmoji(i.key ?? i.name), i.name)} ×${i.quantity}`, '🎒 Your inventory is empty'),
@@ -70,7 +70,12 @@ const OK: Record<string, (d: any) => string> = {
   'job.apply': (d) => `🎉 You are now a ${withEmoji(jobEmoji(d.title), d.title)}. Use ${d.career==='dealer'?'[[grow]], [[skills]] or [[deal]]':'[[work]]'}`,
   'job.quit': (d) => `👋 You quit as ${withEmoji(jobEmoji(d.title), d.title)}`,
   'job.work': (d) => `💼 Shift done${d.task?' — '+d.task:''} · 💵 +${d.pay} · ✨ +${d.xp} XP${d.skill?'\n'+skillLine(d.skill)+(d.bonus?' · +'+d.bonus+'% pay':''):''}${up(d)}`,
-  'hustle.list': (d) => rows('💼 Hustles · [[gig]] <id> auto-buys needed goods', d.missions, (m) => `#${m.code} ${withEmoji(missionEmoji(m.title), m.title)} (${withEmoji(npcEmoji(m.boss), m.boss)}): ${m.item?`${m.quantity}× ${withEmoji(itemEmoji(m.item), m.item)}`:'Quick gig'} · 💵 ${m.reward} · ✨ ${m.xp} XP${m.status === 'available' ? '' : ' · ⏳ yours'} · ${m.dropAt} · [[gig]] ${m.code}`, '💼 No hustles right now'),
+  'hustle.list': (d) => [
+    '💼 Gigs · '+(d.district??'Your district'),
+    ...(d.missions.length?d.missions.map((m:any)=>`#${m.code} ${withEmoji(missionEmoji(m.title), m.title)} (${withEmoji(npcEmoji(m.boss), m.boss)}): ${m.item?`${m.quantity}× ${withEmoji(itemEmoji(m.item), m.item)}`:'Quick gig'} · 💵 ${m.reward} · ✨ ${m.xp} XP${m.status==='available'?'':' · ⏳ yours'} · ${m.here!==false?`[[gig]] ${m.code}`:m.bossSlug?`[[go]] ${m.bossSlug}`:`[[go]] ${m.dropSlug}`}`):['No eligible gigs here right now.']),
+    ...(d.nearby??[]).map((x:any)=>`📍 ${x.name} · ${x.count} gig${x.count===1?'':'s'} · [[go]] ${x.slug}`),
+    'Travel to a contact, then [[hustle]] or [[gig]] <id>. Quick gigs buy supplies automatically.'
+  ].join('\n'),
   'hustle.quick': (d) => `🎉 Gig #${d.code} complete · 💵 +${d.net} net (${d.cost} supply cost) · ✨ +${d.xp} XP${d.skill?'\n'+skillLine(d.skill):''}${up(d)}`,
   'hustle.accept': (d) => `✅ Hustle #${d.code} accepted · ⏳ ${d.minutes} min`,
   'hustle.complete': (d) => `🎉 Hustle #${d.code} complete\n💵 +${d.reward} · ✨ +${d.xp} XP${d.skill?'\n'+skillLine(d.skill):''}${up(d)}`,
@@ -105,6 +110,7 @@ const ERRORS: Record<string, string> = {
   INSUFFICIENT_ITEMS: '📦 You do not have enough items', MISSION_NOT_FOUND: '🔍 Mission not found',
   MISSION_UNAVAILABLE: '🚫 Mission not available', MISSION_EXPIRED: '⌛ Mission expired',
   GIG_TOO_EXPENSIVE: '💸 Supplies cost more than the reward. Try another gig.', MISSION_LIMIT_REACHED: '🧳 Finish your current mission first', LEVEL_TOO_LOW: '📉 Your level is too low',
+  GIG_CONTACT_UNAVAILABLE: '🚫 This contact is unavailable. Try [[hustle]] for other gigs.',
   WRONG_DESTINATION: '📍 You are not at the delivery location', COOLDOWN_ACTIVE: '⏱️ Not yet, wait a bit',
   ALREADY_COMPLETED: '☑️ Already completed', REQUEST_ID_REUSED: '🔁 Duplicate request ID', RATE_LIMITED: '🐢 Slow down',
   UNKNOWN_PLACE: '🗺️ No such place. Try [[map]]', ALREADY_THERE: '📍 You are already there', ITEM_NOT_FOUND: '🔍 Not sold here',
@@ -130,6 +136,10 @@ const ERRORS: Record<string, string> = {
 
 export function toText(r: Result, prefix = WIRE_PREFIX): string {
   if (r.success) return renderCommandText(displayCommandText(OK[r.action](r.data),prefix),prefix);
+  if(r.error.code==='GIG_WRONG_DISTRICT'){
+    const {boss,district,slug}=r.error.details;
+    return renderCommandText(`📍 Meet ${boss} in ${district}. [[go]] ${slug} then try your gig again.`,prefix);
+  }
   const wait = r.error.details.retryAfterSeconds;
   return renderCommandText(ERRORS[r.error.code] ?? ERRORS.INTERNAL_ERROR,prefix) + (wait ? ` (${wait}s)` : '');
 }
