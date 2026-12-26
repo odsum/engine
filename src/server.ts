@@ -17,7 +17,7 @@ import { lockWorld } from './engine.ts';
 import { COMMANDS } from './commands.ts';
 import { dashboardSnapshot } from './dashboard.ts';
 import { normalizeBotKeys } from './bot-keys.ts';
-import { canUsePublicTransport, relayReply } from './relay-policy.ts';
+import { canUsePublicTransport, relayReply, onboardingText } from './relay-policy.ts';
 
 const PROVIDER = 'stumblechat', WORLD = 'stumblechat';
 const ROOM = /^[a-z0-9_.-]{1,64}$/;
@@ -55,7 +55,7 @@ const field = (b: Record<string, unknown>, name: string, max: number): string =>
 export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string> = {}) {
   const botKeys=normalizeBotKeys(providedBotKeys);
   // Separate, room-scoped credentials; never use player tokens as relay credentials.
-  const relays = new Map<string, { id: string; operator: string; at: number; last: number; count: number; commandTimes: number[]; users: Map<string, number> }>();
+  const relays = new Map<string, { id: string; operator: string; at: number; last: number; count: number; commandTimes: number[]; users: Map<string, number>; naming:Map<string,number> }>();
   const dashboardCalls=new Map<string,number[]>();
   const words = new Set(['join', ...COMMANDS.flatMap(c => c.aliases.map(a => a.split(' ')[0]))]);
   const worldId = stableId('world', WORLD);
@@ -204,7 +204,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       const operator=field(b,'operator',32).toLowerCase();
       if(!USER.test(operator)||operator==='guest')throw new HttpError(400,'bad operator account');
       if(activeOperators().has(operator))throw new HttpError(409,'operator is hosting another room');
-      lease = { id, operator, at: now, last: now, count: 0, commandTimes: [], users: new Map() };
+      lease = { id, operator, at: now, last: now, count: 0, commandTimes: [], users: new Map(), naming:new Map() };
       relays.set(room, lease);
       // Hosting is a role, not a character. Keep the character, release its game presence.
       presence.delete(operator);
@@ -224,7 +224,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       if (!Number.isSafeInteger(b.after) || Number(b.after) < 0 || !Array.isArray(b.online) || b.online.length > 100)
         throw new HttpError(400, 'bad event request');
       const online = b.online.filter((u): u is string => typeof u === 'string' && USER.test(u) && u !== 'guest' && !activeOperators().has(u.toLowerCase()));
-      return botFeed(pool, worldId, city.city_id, PROVIDER, Number(b.after), online);
+      return botFeed(pool, worldId, city.city_id, PROVIDER, Number(b.after), online, {publicOnly:true, news:b.news!==false});
     }
     const user = field(b, 'username', 32).toLowerCase();
     const text = field(b, 'text', 200), messageId = field(b, 'messageId', 100);
@@ -232,17 +232,34 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       throw new HttpError(400, 'invalid bot command or account');
     assertPlayer(user);
     const publicOnly=b.publicOnly===true;
-    if(publicOnly&&!canUsePublicTransport(text))throw new HttpError(400,'private replies unavailable');
     lease.commandTimes = lease.commandTimes.filter(t => now - t < 60_000);
     for (const [u,t] of lease.users) if (now - t >= 4000) lease.users.delete(u);
-    if (lease.commandTimes.length >= 12 || lease.users.has(user)) throw new HttpError(429, 'slow down');
+    for(const [u,t] of lease.naming)if(now-t>120000)lease.naming.delete(u);
+    const namedJoin=/^\?join\s+[A-Za-z][A-Za-z0-9 _-]{1,19}$/i.test(text);
+    const namingFollowup=namedJoin&&lease.naming.has(user);
+    if (lease.commandTimes.length >= 12 || lease.users.has(user)&&!namingFollowup) throw new HttpError(429, 'slow down');
+    if(namingFollowup)lease.naming.delete(user);
     lease.commandTimes.push(now);
     lease.users.set(user, now);
-    // Full help is available before joining and never claims an account.
+    // A recognized command from a new player starts naming, not automatic enrollment.
+    // Check before reserving credentials or creating presence.
+    const joining=/^\?join(?:\s|$)/i.test(text);
+    if(joining&&!namedJoin){lease.naming.set(user,now);return {reply:{text:onboardingText,private:false,action:'player.join',ok:false}};}
+    if(!joining){
+      const existing=(await pool.query(`SELECT 1 FROM characters c JOIN platform_identities p ON p.account_id=c.account_id
+        WHERE p.provider=$1 AND p.provider_user_id=$2 AND c.world_id=$3 AND c.status<>'deleted'`,[PROVIDER,user,worldId])).rows[0];
+      if(!existing){lease.naming.set(user,now);return {reply:{text:onboardingText,private:!publicOnly&&/^\?help(?:\s|$)/i.test(text),action:'player.join',ok:false}};}
+    }
+    if(publicOnly&&!canUsePublicTransport(text)){
+      if(/^\?help(?:\s|$)/i.test(text))return {reply:{text:'🎮 '+wireCommand('join <gamename>')+' · '+wireCommand('hustle')+' · '+wireCommand('jobs')+' · '+wireCommand('map')+'. Personal details require PMs.',private:false,action:'help.get',ok:true}};
+      throw new HttpError(400,'private replies unavailable');
+    }
     if (/^\?help(?:\s+full)?$/i.test(text)) {
-      const commands=COMMANDS.map(c=>wireCommand(c.aliases[0]) + Object.entries(c.parameters).map(([name,r]) =>
-        r.optional ? ' ['+name+']' : ' <'+name+'>').join(''));
-      return {reply:{text:['📖 Commands',wireCommand('join <name>'),...commands,wireCommand('more')].join(' · '),private:true,action:'help.get',ok:true}};
+      const full=/\sfull$/i.test(text);
+      const commands=full?COMMANDS.map(c=>wireCommand(c.aliases[0]) + Object.entries(c.parameters).map(([name,r]) =>
+        r.optional ? ' ['+name+']' : ' <'+name+'>').join('')):
+        ['join <gamename>','map','go <district>','hustle','gig <id>','jobs','apply <job>','work','me','bank','gear','help full'].map(wireCommand);
+      return {reply:{text:['📖 Commands',...commands].join('\n'),private:true,action:'help.get',ok:true}};
     }
     // Reserve bot-created usernames so an unauthenticated /players claim cannot take them.
     // Existing directly claimed players keep their token; bot relay is a trusted room operator.
@@ -251,15 +268,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     if (live(user)?.room !== room) await enter(user, room, {});
     const seat = await here(user, room);
     const message = { provider: PROVIDER, userId: user, messageId: stableId('relay', room, user, messageId), text };
-    let reply = await handleMessage(pool, worldId, message, { cityId: seat.city_id,...await rankingOptions(message.text) });
-    // Bare hustle is the native room's opt-in entry command. Existing players still see their mission board.
-    if (/^\?hustle$/i.test(text) && reply?.action === 'player.join' && !reply.ok) {
-      const stem = user.replace(/[^a-z0-9_-]/g,'_').replace(/^[^a-z]+/,'').slice(0,20);
-      const name = stem.length>=2?stem:'Player_'+sha(user).slice(0,8);
-      reply = await handleMessage(pool, worldId, {...message,text:'?join '+name}, {cityId:seat.city_id});
-      if (!reply?.ok && reply?.text.includes('name is taken'))
-        reply = await handleMessage(pool, worldId, {...message,text:'?join '+name.slice(0,12)+'_'+sha(user).slice(0,7)}, {cityId:seat.city_id});
-    }
+    const reply = await handleMessage(pool, worldId, message, { cityId: seat.city_id,...await rankingOptions(message.text) });
     // Use the authoritative channel policy, not the general presentation's private flag.
     return { reply:relayReply(reply,seat.name,publicOnly) };
   }

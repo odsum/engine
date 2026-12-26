@@ -1,3 +1,4 @@
+import { DISTRICTS, ITEMS } from './content.ts';
 import { wireCommand } from './command-text.ts';
 import * as power from './handlers/power.ts';
 import * as city from './handlers/city.ts';
@@ -150,7 +151,15 @@ export function parse(input: Input): Parsed {
   if (extra) throw new GameError('INVALID_ARGUMENT', { parameter: extra });
   const params: Params = {};
   for (const [name, rule] of Object.entries(command.parameters)) {
-    const v = raw[name];
+    let v = raw[name];
+    if(name==='district'||name==='item'){
+      const catalog=name==='district'?DISTRICTS:ITEMS;
+      if((typeof v==='string'||typeof v==='number')&&/^\d+$/.test(String(v))){
+        const found=catalog.find(x=>x.shortcut===Number(v));
+        if(!found)throw new GameError(name==='district'?'UNKNOWN_PLACE':'ITEM_NOT_FOUND');
+        v='slug' in found?found.slug:found.key;
+      }
+    }
     if (v === undefined && rule.optional) continue;
     const ok = rule.type === 'integer' ? Number.isSafeInteger(v) && (v as number) >= 1 && (v as number) <= 1_000_000_000
       : typeof v === 'string' && v.trim().length > 0 && v.length <= 60;

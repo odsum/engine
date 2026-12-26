@@ -13,9 +13,10 @@ test('short commands, guide and private-result routing remain consistent',()=>{
     assert.equal(parse(cmd).command.name,action);
   }
   assert.throws(()=>parse('?gig 0'));assert.throws(()=>parse('?patrol nope'));
-  for(const cmd of ['?gig 5','?talk Mama Rosalia','?patrol 4','?grow start 1'])assert.equal(canUsePublicTransport(cmd),false);
+  for(const cmd of ['?gig 5','?talk Mama Rosalia'])assert.equal(canUsePublicTransport(cmd),true);
+  for(const cmd of ['?patrol 4','?grow start 1'])assert.equal(canUsePublicTransport(cmd),false);
   assert.equal(canUsePublicTransport('?news'),true);
-  for(const action of ['hustle.quick','police.patrol','grow.start','npc.talk']){
+  for(const action of ['police.patrol','grow.start']){
     const reply={action,text:'PRIVATE DETAILS',ok:true,private:true};
     assert.equal(relayReply(reply,'City',false)?.private,true);
     assert.doesNotMatch(relayReply(reply,'City',true)!.text,/PRIVATE DETAILS/);
@@ -77,4 +78,17 @@ test('more carried money increases target risk but keeps the player-target switc
   assert.ok(playerTargetChance(.35,3)>playerTargetChance(.35,1));
   assert.equal(weightedTarget(()=>.4,[0,500],cashRisk),500);
   assert.equal(weightedTarget(()=>.1,[0,500],cashRisk),0);
+});
+
+test('stable numeric shortcuts and NPC ambitions',async()=>{
+  assert.equal(parse('?go 2').params.district,'market');
+  assert.deepEqual(parse('?buy 1 3').params,{item:'coffee',quantity:3});
+  assert.equal(parse('?gig 33').params.mission_id,33);
+  assert.equal(parse({action:'item.use',parameters:{item:4}}).params.item,'medkit');
+  assert.throws(()=>parse('?go 999'));
+  const {npcGoal}=await import('../src/npc.ts');
+  assert.equal(npcGoal('criminal',2,500,false,500),'build');
+  assert.equal(npcGoal('criminal',3,500,false,500),'found');
+  assert.equal(npcGoal('criminal',3,500,true,500),'recruit');
+  assert.equal(npcGoal('worker',2,50,false,500),'career');
 });

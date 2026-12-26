@@ -15,10 +15,10 @@ export type Message = {
   messageId: string; // unique per message; a redelivered message keeps it
   text: string;
 };
-export type Reply = { text: string; private: boolean; action: string; ok: boolean; visual?: Visual } | null;
+export type Reply = { text: string; private: boolean; action: string; ok: boolean; errorCode?: string; visual?: Visual } | null;
 
 // Replies with personal data should go to the player, not the whole room.
-const PRIVATE = new Set(['power.career','power.event','power.challenge','power.vote','profile.get', 'inventory.list', 'police.cases', 'police.investigate', 'crew.info', 'help.get', 'help.full', 'hustle.quick', 'npc.talk', 'job.work', 'police.patrol', 'grow.start', 'gear.list', 'street.deal', 'stash.list', 'stash.put', 'stash.take', 'bank.balance', 'bank.deposit', 'bank.withdraw', 'skills.list', 'grow.list', 'grow.plant', 'grow.harvest', 'grow.abandon']);
+const PRIVATE = new Set(['power.career','power.event','power.vote','profile.get', 'inventory.list', 'police.cases', 'police.investigate', 'crew.info', 'help.get', 'help.full', 'police.patrol', 'grow.start', 'gear.list', 'street.deal', 'stash.list', 'stash.put', 'stash.take', 'bank.balance', 'bank.deposit', 'bank.withdraw', 'skills.list', 'grow.list', 'grow.plant', 'grow.harvest', 'grow.abandon']);
 
 async function join(pool: pg.Pool, worldId: string, m: Message, name: string, cityId: string | null): Promise<string> {
   if (!/^[A-Za-z][A-Za-z0-9 _-]{1,19}$/.test(name)) return '⚠️ Names are 2-20 letters or numbers, starting with a letter';
@@ -57,5 +57,5 @@ export async function handleMessage(pool: pg.Pool, worldId: string, m: Message, 
   const who = (await pool.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=$2', [m.provider, m.userId])).rows[0];
   if (!who) return { text: renderCommandText('👤 No character yet. [[join]] <name>'), private: false, action: 'player.join', ok: false };
   const result = await execute(pool, { accountId: who.account_id, worldId, input: m.text, requestId: stableId(m.provider, m.messageId) }, options);
-  return { text: toText(result), private: (!!result.action&&PRIVATE.has(result.action)) || (result.success&&result.action==='shop.buy'&&result.data.key==='seeds'), action: result.action ?? 'help.unknown', ok: result.success, visual: presentation(result) };
+  return { text: toText(result), private: (!!result.action&&PRIVATE.has(result.action)) || (result.success&&result.action==='shop.buy'&&result.data.key==='seeds'), action: result.action ?? 'help.unknown', ok: result.success, ...(!result.success?{errorCode:result.error.code}:{}), visual: presentation(result) };
 }

@@ -7,10 +7,11 @@ import { createApp } from '../src/server.ts';
 
 test('room relay requires a scoped key, holds a single lease and validates requests', async () => {
   const queries: string[] = [];
-  const query = async (sql: string) => {
+  const query = async (sql: string,args:unknown[]=[]) => {
     queries.push(sql);
     if (sql.includes('SELECT username FROM player_tokens')) return { rows: [{username:'host1'}] };
     if (sql.includes('JOIN cities')) return { rows: [{ city_id:'city', name:'alpha' }] };
+    if(sql.includes('SELECT 1 FROM characters'))return {rows:args[1]==='new_player'?[]:[{one:1}]};
     if (sql.includes('max(id)')) return { rows: [{ n:'42' }] };
     throw new Error('unexpected query');
   };
@@ -40,10 +41,10 @@ test('room relay requires a scoped key, holds a single lease and validates reque
     const help=await call('alpha','command',key,'one',{username:'new_player',text:'?help',messageId:'3'});
     assert.equal(help.status,200);
     assert.equal(help.body.reply.private,true);
-    assert.match(help.body.reply.text,/\?bank/);
-    assert.match(help.body.reply.text,/\?join <name>/);
-    for(const [idx,text] of ['?bank','?bag','?deposit 50','?help full'].entries()){
-      const blocked=await call('alpha','command',key,'one',{username:'public_player',text,messageId:'blocked'+idx,publicOnly:true});
+    assert.match(help.body.reply.text,/\?join <gamename>/);
+    assert.equal(help.body.reply.ok,false);
+    for(const [idx,text] of ['?bank','?bag','?deposit 50'].entries()){
+      const blocked=await call('alpha','command',key,'one',{username:'public_player'+idx,text,messageId:'blocked'+idx,publicOnly:true});
       assert.equal(blocked.status,400);assert.equal(blocked.body.error,'private replies unavailable');
     }
     assert.ok(!queries.some(q=>q.includes('INSERT INTO player_tokens')));
@@ -73,6 +74,9 @@ test('bot feed returns public city news once and filters private recipients', as
       {id:2,type:'crime.mugged',text:'Private',room:false,to:['alice']},
     ],cursor:3,
   });
+  const newsOnly=await botFeed(pool,'world','city','stumblechat',0,['alice'],{publicOnly:true,news:true});
+  assert.equal(newsOnly.events.length,1);assert.equal(newsOnly.events[0].room,true);
+  assert.deepEqual(await botFeed(pool,'world','city','stumblechat',0,['alice'],{publicOnly:true,news:false}),{events:[],cursor:3});
 });
 
 test('dashboard is room-key scoped and returns only public city roster, NPCs and aggregate statistics', async()=>{
@@ -134,7 +138,7 @@ test('dashboard is room-key scoped and returns only public city roster, NPCs and
     assert.deepEqual(dashboard.power.top,[{name:'Player One',level:2,xp:125,job:'City Councillor',rank:1,title:'City Boss'}]);
     assert.equal(dashboard.power.leaders[0].skill.key,'civic');
     assert.deepEqual(dashboard.players,[{name:'Player One',active:false}]);
-    assert.deepEqual(dashboard.npcs,[{name:'Shopkeeper',district:'Market',role:'Merchant',status:'active'}]);
+    assert.deepEqual(dashboard.npcs,[{name:'Shopkeeper',district:'Market',role:'Merchant',status:'active',level:null,crew:null,goal:'Build career experience'}]);
     assert.deepEqual(dashboard.stats,{players:1,activePlayers:0,npcs:1,businesses:2,availableMissions:3,activeMissions:1,publicEventsLastHour:4});
     assert.equal(dashboard.districts[0].players,1);
     assert.equal(dashboard.districts[0].npcs,1);

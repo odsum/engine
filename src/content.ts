@@ -2,33 +2,33 @@
 export const CITY = { slug: 'port-vale', name: 'Port Vale', emoji: '🌃' };
 
 export const DISTRICTS = [
-  { slug: 'downtown', name: 'Downtown', emoji: '🏦', security: 80 },
-  { slug: 'market', name: 'Little Italy', emoji: '🍝', security: 50 },
-  { slug: 'docks', name: 'The Docks', emoji: '⚓', security: 20 },
-  { slug: 'industrial', name: 'The Foundry', emoji: '🧪', security: 35 },
+  { shortcut: 1, slug: 'downtown', name: 'Downtown', emoji: '🏦', security: 80 },
+  { shortcut: 2, slug: 'market', name: 'Little Italy', emoji: '🍝', security: 50 },
+  { shortcut: 3, slug: 'docks', name: 'The Docks', emoji: '⚓', security: 20 },
+  { shortcut: 4, slug: 'industrial', name: 'The Foundry', emoji: '🧪', security: 35 },
 ];
 
 export const ITEMS = [
-  { key: 'coffee', name: 'Double Espresso', emoji: '☕', price: 10, meta: {} },
-  { key: 'parts', name: 'Stolen Car Parts', emoji: '🚗', price: 30, meta: {} },
-  { key: 'package', name: 'Dead Drop Parcel', emoji: '📦', price: 50, meta: {} },
-  { key: 'medkit', name: 'Trauma Kit', emoji: '🩹', price: 40, meta: { heal: 50 } },
-  { key: 'bat', name: 'Louisville Slugger', emoji: '🏏', price: 80, meta: { slot: 'weapon', attack: 6 } },
-  { key: 'knife', name: 'Switchblade', emoji: '🔪', price: 120, meta: { slot: 'weapon', attack: 7 } },
-  { key: 'baton', name: 'Tactical Baton', emoji: '🔦', price: 200, meta: { slot: 'weapon', attack: 8, police: true } },
-  { key: 'pistol', name: 'Chrome 9mm', emoji: '🔫', price: 600, meta: { slot: 'weapon', attack: 10, level: 4, firearm: true, licence: true } },
-  { key: 'shotgun', name: 'Sawed-Off Shotgun', emoji: '💥', price: 1400, meta: { slot: 'weapon', attack: 12, level: 7, firearm: true, illegal: true } },
-  { key: 'jacket', name: 'Kevlar Trench', emoji: '🧥', price: 150, meta: { slot: 'armour', defence: 3 } },
-  { key: 'vest', name: 'Ballistic Vest', emoji: '🦺', price: 700, meta: { slot: 'armour', defence: 6, level: 4, licence: true } },
+  { shortcut: 1, key: 'coffee', name: 'Double Espresso', emoji: '☕', price: 10, meta: {} },
+  { shortcut: 2, key: 'parts', name: 'Stolen Car Parts', emoji: '🚗', price: 30, meta: {} },
+  { shortcut: 3, key: 'package', name: 'Dead Drop Parcel', emoji: '📦', price: 50, meta: {} },
+  { shortcut: 4, key: 'medkit', name: 'Trauma Kit', emoji: '🩹', price: 40, meta: { heal: 50 } },
+  { shortcut: 5, key: 'bat', name: 'Louisville Slugger', emoji: '🏏', price: 80, meta: { slot: 'weapon', attack: 6 } },
+  { shortcut: 6, key: 'knife', name: 'Switchblade', emoji: '🔪', price: 120, meta: { slot: 'weapon', attack: 7 } },
+  { shortcut: 7, key: 'baton', name: 'Tactical Baton', emoji: '🔦', price: 200, meta: { slot: 'weapon', attack: 8, police: true } },
+  { shortcut: 8, key: 'pistol', name: 'Chrome 9mm', emoji: '🔫', price: 600, meta: { slot: 'weapon', attack: 10, level: 4, firearm: true, licence: true } },
+  { shortcut: 9, key: 'shotgun', name: 'Sawed-Off Shotgun', emoji: '💥', price: 1400, meta: { slot: 'weapon', attack: 12, level: 7, firearm: true, illegal: true } },
+  { shortcut: 10, key: 'jacket', name: 'Kevlar Trench', emoji: '🧥', price: 150, meta: { slot: 'armour', defence: 3 } },
+  { shortcut: 11, key: 'vest', name: 'Ballistic Vest', emoji: '🦺', price: 700, meta: { slot: 'armour', defence: 6, level: 4, licence: true } },
   // Fictional substances: game effects only.
-  { key: 'bluecaps', name: 'Xanax', emoji: '💊', price: 50, meta: { substance: true } },
-  { key: 'seeds', name: 'Kush Seeds', emoji: '🌱', price: 25, meta: { growSeed: true, illegal: true, level: 2 } },
-  { key: 'greenleaf', name: 'Kush', emoji: '🌿', price: 40, meta: { substance: true, illegal: true } },
-  { key: 'neon', name: 'Molly', emoji: '🪩', price: 90, meta: { substance: true, illegal: true } },
-  { key: 'halo', name: 'Pepsi', emoji: '❄️', price: 160, meta: { substance: true, illegal: true } },
-  { key: 'meth', name: 'Blue Sky Meth', emoji: '🧪', price: 220, meta: { substance: true, illegal: true } },
-  { key: 'lockpick', name: 'Lockpick Set', emoji: '🗝️', price: 60, meta: {} },
-  { key: 'burner', name: 'Burner Phone', emoji: '📱', price: 45, meta: { heatDrop: 18 } },
+  { shortcut: 12, key: 'bluecaps', name: 'Xanax', emoji: '💊', price: 50, meta: { substance: true } },
+  { shortcut: 13, key: 'seeds', name: 'Kush Seeds', emoji: '🌱', price: 25, meta: { growSeed: true, illegal: true, level: 2 } },
+  { shortcut: 14, key: 'greenleaf', name: 'Kush', emoji: '🌿', price: 40, meta: { substance: true, illegal: true } },
+  { shortcut: 15, key: 'neon', name: 'Molly', emoji: '🪩', price: 90, meta: { substance: true, illegal: true } },
+  { shortcut: 16, key: 'halo', name: 'Pepsi', emoji: '❄️', price: 160, meta: { substance: true, illegal: true } },
+  { shortcut: 17, key: 'meth', name: 'Blue Sky Meth', emoji: '🧪', price: 220, meta: { substance: true, illegal: true } },
+  { shortcut: 18, key: 'lockpick', name: 'Lockpick Set', emoji: '🗝️', price: 60, meta: {} },
+  { shortcut: 19, key: 'burner', name: 'Burner Phone', emoji: '📱', price: 45, meta: { heatDrop: 18 } },
 ];
 
 export const BUSINESSES = [

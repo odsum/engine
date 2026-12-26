@@ -1,5 +1,5 @@
 // Server-only city encounters. The tick already holds the world transaction lock.
-import { all, one, between, balance, transfer, npcPocket, wallet, emit, type Character, type World } from './core.ts';
+import { all, one, between, balance, transfer, npcPocket, wallet, emit, grantXp, system, type Character, type World } from './core.ts';
 import { NPCS } from './content.ts';
 import { recordCrime, jail } from './handlers/crime.ts';
 
@@ -22,6 +22,66 @@ export const robberyChance = (security:number) => Math.max(.15, Math.min(.8,.85-
 async function victimCooldown(w:World,v:Character) {
   await w.db.query(`INSERT INTO cooldowns(character_id,action_key,available_at) VALUES ($1,'npc.victim',now()+make_interval(secs=>$2))
     ON CONFLICT(character_id,action_key) DO UPDATE SET available_at=EXCLUDED.available_at`,[v.id,w.config.npcVictimCooldownSeconds]);
+}
+
+// Each city cycle can advance one autonomous resident. Persistent wallet, XP,
+// and organization membership are the NPC's goals; no ephemeral random rank.
+export function npcGoal(role:string, level:number, cash:number, crew:boolean, creationCost:number){
+  if(role==='criminal')return crew?'recruit':level>=3&&cash>=creationCost?'found':'build';
+  return role==='police'?'patrol':role==='boss'?'enterprise':'career';
+}
+async function advanceResident(w:World, residents:Resident[], activeIds:string[]){
+  if(w.rng()>=.55)return;
+  const npcs=residents.filter(r=>r.is_npc);
+  const npc=weightedTarget(w.rng,npcs,r=>NPCS.some(n=>n.name===r.name&&n.role==='criminal')?3:1);if(!npc)return;
+  const definition=NPCS.find(n=>n.name===npc.name);if(!definition)return;
+  const team=await one(w.db,`SELECT o.id,o.name,r.role_key AS role FROM organization_members m
+    JOIN organizations o ON o.id=m.organization_id JOIN organization_roles r ON r.id=m.role_id
+    WHERE m.character_id=$1 AND m.status='active' AND o.status='active' LIMIT 1`,[npc.id]);
+  const cash=await npcPocket(w,npc);
+  const goal=npcGoal(definition.role,npc.level,cash,!!team,w.config.crewCreateCost);
+  if(goal==='found'){
+    // NPC names are replicated across cities; avoid collisions without resetting crews.
+    const base=npc.name.replace(/[^a-z0-9 ]/gi,'').split(' ').filter(Boolean).at(-1)||'Street';
+    const initial=base+' Crew';
+    const taken=await one(w.db,'SELECT 1 FROM organizations WHERE world_id=$1 AND lower(name)=lower($2)',[npc.world_id,initial]);
+    const name=taken?base+' Crew '+npc.city_id.slice(0,6):initial;
+    const org=await one(w.db,`INSERT INTO organizations(world_id,city_id,name,organization_type,founder_character_id)
+      VALUES ($1,$2,$3,'crew',$4) ON CONFLICT(world_id,name) DO NOTHING RETURNING id`,[npc.world_id,npc.city_id,name,npc.id]);
+    if(!org)return;
+    await w.db.query(`INSERT INTO organization_roles(organization_id,role_key,permissions)
+      VALUES ($1,'leader','{invite,kick,withdraw}'),($1,'member','{}')`,[org.id]);
+    await w.db.query(`INSERT INTO organization_members(organization_id,character_id,role_id)
+      SELECT $1,$2,id FROM organization_roles WHERE organization_id=$1 AND role_key='leader'`,[org.id,npc.id]);
+    await transfer(w,npc.world_id,'npc.crew.create',wallet(npc.id),system('fees'),w.config.crewCreateCost);
+    await grantXp(w,npc.id,30,2);
+    await emit(w,npc,'npc.crew.founded',`🏴 ${npc.name} founded ${name} and is recruiting.`,'public');return;
+  }
+  if(goal==='recruit'&&team?.role==='leader'){
+    const count=await one(w.db,`SELECT count(*)::int AS n FROM organization_members WHERE organization_id=$1 AND status IN ('active','invited')`,[team.id]);
+    if(count.n>=6)return;
+    const candidates=await all(w.db,`SELECT c.*,a.is_npc FROM characters c JOIN player_accounts a ON a.id=c.account_id
+      WHERE c.city_id=$1 AND c.district_id=$2 AND c.status='active' AND a.status='active' AND c.id<>$3
+      AND ( (a.is_npc AND c.name=ANY($4::text[])) OR (NOT a.is_npc AND c.id=ANY($5::uuid[])) )
+      AND NOT EXISTS(SELECT 1 FROM organization_members m WHERE m.character_id=c.id AND (m.status IN ('active','invited') OR m.organization_id=$6))
+      AND NOT EXISTS(SELECT 1 FROM police_officers o WHERE o.character_id=c.id AND o.status='active')
+      ORDER BY c.id LIMIT 20`,[npc.city_id,npc.district_id,npc.id,NPCS.filter(n=>n.role==='criminal').map(n=>n.name),activeIds,team.id]);
+    const target=pick(w,candidates);if(!target)return;
+    const joined=target.is_npc?'active':'invited';
+    const result=await w.db.query(`INSERT INTO organization_members(organization_id,character_id,role_id,status)
+      SELECT $1,$2,id,$3::text FROM organization_roles WHERE organization_id=$1 AND role_key='member' ON CONFLICT DO NOTHING`,[team.id,target.id,joined]);
+    if(!result.rowCount)return;
+    if(target.is_npc)await emit(w,npc,'npc.crew.recruited',`🤝 ${target.name} joined ${team.name}.`,'public');
+    else {
+      await emit(w,target,'organization.invited',`✉️ ${npc.name} invites you to ${team.name}. ?crew join ${team.name}`);
+      await emit(w,npc,'npc.crew.recruiting',`🏴 ${npc.name} invited ${target.name} to ${team.name}. ?crew join ${team.name}`,'public');
+    }
+    return;
+  }
+  // Build savings and reputation gradually; routine work doesn't spam news.
+  if(cash<Math.max(1000,w.config.crewCreateCost+100))
+    await transfer(w,npc.world_id,'npc.earnings',system('npc_work'),wallet(npc.id),definition.role==='criminal'?between(w.rng,24,42):between(w.rng,12,28));
+  if(npc.experience<100000)await grantXp(w,npc.id,definition.role==='criminal'?12:8,1);
 }
 
 export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
@@ -78,6 +138,7 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
           }
           if(loss)await transfer(w,worldId,'npc.robbery',wallet(victim.id),wallet(crook.id),loss);
           const won=loss>0;
+          if(won)await grantXp(w,crook.id,12,1);
           await recordCrime(w,moved,'theft',won?'success':'failed',won?18:10,true,victim.id);
           await emit(w,moved,'npc.crime',`📰 ${crook.name} ${won?'robbed':'tried to rob'} ${victim.name}.`,'public');
           if(!victim.is_npc){
@@ -87,6 +148,7 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
         }
       }
     }
+    if(residents.some(r=>r.is_npc))await advanceResident(w,residents,activeIds);
     // NPC police work real city cases. At most one patrol intervention per cycle.
     // Heavily wanted active players can be arrested on patrol, but offline users
     // and hosts are excluded. NPC criminals remain eligible while jailed NPCs do not.

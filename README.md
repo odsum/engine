@@ -168,7 +168,7 @@ In the DAYZVIEW toolbar:
    displays city statistics, public player/NPC rosters and settings. Keep the hosting tab open.
 
 From a **different** signed-in account in the room (no extension needed), send
-`help` for the short public guide and `hustle` to join or view missions.
+any recognized command to receive a naming prompt, then `join <gamename>` to create a character. Use `hustle` to view gigs.
 Prepend your configured prefix. Send a native test PM **from
 the host to that consenting participant** to calibrate private-message transport;
 confirm the relay reports public + private, then test `help full`, `me` and
@@ -186,7 +186,7 @@ public game invitations. The introduction and randomized 60–80 minute reminder
 use the city name and the saved prefix. Conservative relay defaults: 180 UTF-8
 bytes per message, at least 3 seconds between sends, 12 sends/minute, bounded
 queue and command cooldowns. These are local safeguards, not verified site limits.
-Long results use the configured prefix + `more` for the next page.
+Long results are automatically sent in paced batches of up to three entries; no continuation command.
 
 To play as the host account again, choose **Stop hosting & return to player
 mode** or switch off **Run as game bot**. The existing player token and
@@ -473,3 +473,9 @@ Playwright must be available to Node's module resolver; install it in the test
 environment if needed. The acceptance test uses accelerated cooldown/rate
 settings in its isolated world; the standard suite covers the real rate limits
 and gameplay constraints.
+
+### Native room relay vs extension player mode (0.17.21)
+- Native bot: automatic city news is controlled by its news toggle. Direct public gameplay commands remain available regardless of that setting. Personal commands require PM; a PM-origin request remains private. No unsolicited private-news fallback.
+- Extension: commands and events use the authenticated API and the sidebar, not native PMs.
+- The native bot now asks unregistered users to choose a character name via the configured prefix and `join <gamename>`, before creating credentials or character records. Numeric map/item shortcuts resolve to permanent content keys; gig IDs remain database codes.
+- NPC autonomy advances one selected resident per city cycle (bounded probability); wallet/XP and organization membership are persisted. Criminals build toward founding crews using the ordinary creation fee; recruitment is limited and human invitations must be accepted. Existing offline/new player robbery protections still apply.

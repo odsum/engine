@@ -11,9 +11,9 @@ import {DEFAULTS} from '../src/config.ts';
 test('all new actions and prefixes work; only explicit public board data may use public transport',()=>{
   for(const word of ['ranks','leaderboard','career','event','challenge','election','campaign','vote Alice']){
     const cmd=parse('?'+word).command;assert.match(cmd.name,/^power\./);
-    assert.equal(canUsePublicTransport('?'+word),['ranks','leaderboard','election','campaign'].includes(word));
+    assert.equal(canUsePublicTransport('?'+word),['ranks','leaderboard','election','campaign','event','challenge'].includes(word));
   }
-  for(const action of ['power.vote','power.event','power.career','power.challenge']){
+  for(const action of ['power.vote','power.career']){
     assert.equal(relayReply({action,text:'SECRET',ok:true,private:true},'City',false)?.private,true);
     assert.doesNotMatch(relayReply({action,text:'SECRET',ok:true,private:true},'City',true)!.text,/SECRET/);
   }

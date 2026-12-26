@@ -12,6 +12,8 @@ const businessEmoji = (value: string) => findEmoji(BUSINESSES, ['key', 'name'], 
 const jobEmoji = (value: string) => findEmoji(JOBS, ['key', 'title'], value);
 const missionEmoji = (value: string) => findEmoji(MISSIONS, ['key', 'title'], value);
 const npcEmoji = (value: string) => findEmoji(NPCS, ['name'], value);
+const districtCode=(key:string)=>DISTRICTS.find(x=>[x.slug,x.name].includes(key))?.shortcut??key;
+const itemCode=(key:string)=>ITEMS.find(x=>[x.key,x.name].includes(key))?.shortcut??key;
 const withEmoji = (emoji: string | undefined, word: string) => emoji ? `${emoji} ${word}` : word;
 const withListEmojis = (values: string[], emojiFor: (value: string) => string | undefined) =>
   values.map((value) => withEmoji(emojiFor(value), value)).join(', ');
@@ -28,8 +30,8 @@ const OK: Record<string, (d: any) => string> = {
   'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
   'help.full': (d) => `📖 Commands\n${d.commands.join(' · ')}`,
   'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : ''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}${d.jail?`\n🔒 Jail: ${d.jail.remainingSeconds}s left · Bail ${d.jail.bailCost}${d.jail.priorOffences?' · Repeat offence':''}`:''}`,
-  'inventory.list': (d) => rows('🎒 Inventory', d.items, (i) => `${withEmoji(itemEmoji(i.key ?? i.name), i.name)} ×${i.quantity}`, '🎒 Your inventory is empty'),
-  'city.map': (d) => rows(`🗺️ ${d.city}`, d.districts, (x) => `${x.here ? '📍' : '▫️'} ${withEmoji(districtEmoji(x.slug ?? x.name), x.name)} (${x.slug}): ${withListEmojis(String(x.places).split(', ').filter(Boolean), businessEmoji)}`, ''),
+  'inventory.list': (d) => rows('🎒 Inventory', d.items, (i) => `${withEmoji(itemEmoji(i.key ?? i.name), i.name)} (#${itemCode(i.key??i.name)}) ×${i.quantity}`, '🎒 Your inventory is empty'),
+  'city.map': (d) => rows(`🗺️ ${d.city}`, d.districts, (x) => `${x.here ? '📍' : '▫️'} ${withEmoji(districtEmoji(x.slug ?? x.name), x.name)} (${x.slug}) #${districtCode(x.slug)} · [[go]] ${districtCode(x.slug)}: ${withListEmojis(String(x.places).split(', ').filter(Boolean), businessEmoji)}`, ''),
   'city.look': (d) => `📍 ${withEmoji(districtEmoji(d.district), d.district)}\n🏪 ${d.places.length ? withListEmojis(d.places, businessEmoji) : 'nothing'}\n👥 ${d.people.length ? d.people.map((p: any) => `${withEmoji(npcEmoji(p.name), p.name)}${p.title ? ` (${p.title})` : ''}`).join(', ') : 'nobody'}`,
   'power.ranks': (d) => ['🏆 City power rankings (XP)',...d.top.map((p:any)=>'#'+p.rank+' '+p.name+' · '+p.title+' · Lv '+p.level+' · '+p.xp+' XP'+(p.job?' · '+p.job:'')),...(d.top.length?[]:['No ranked players yet. Earn XP to enter the board.']), '⭐ Career champions',...d.leaders.map((p:any)=>p.skill.name+': '+p.name+' · '+p.skill.xp+' skill XP')].join('\n'),
   'power.career': (d) => ['👑 '+d.title+' · Lv '+d.level+' · '+d.xp+' XP',d.rank?'City rank #'+d.rank:'Earn XP to enter the rankings',d.job??'No current job',...d.skills.map(skillLine),'[[ranks]] · [[jobs]] · [[event]]'].join('\n'),
@@ -41,7 +43,7 @@ const OK: Record<string, (d: any) => string> = {
   'city.news': (d) => rows('📰 City news',d.headlines,(x)=>x,'📰 Quiet in the city.'),
   'npc.talk': (d) => [`💬 ${d.name}: ${d.hint}`,...d.offers.map((o:any)=>`#${o.code} ${o.title} · 💵 ${o.reward} · [[gig]] ${o.code}`)].join('\n'),
   'city.travel': (d) => `🚶 You arrived at ${withEmoji(districtEmoji(d.district), d.district)}`,
-  'shop.list': (d) => rows('🛒 For sale here', d.goods, (g) => `${withEmoji(itemEmoji(g.key ?? g.name), g.name)} (${g.key}) · 💵 ${g.price} · ${g.stock} left · ${withEmoji(businessEmoji(g.shop), g.shop)}`, '🛒 No shop here. Try [[map]]'),
+  'shop.list': (d) => rows('🛒 For sale here', d.goods, (g) => `${withEmoji(itemEmoji(g.key ?? g.name), g.name)} (${g.key}) #${itemCode(g.key)} · [[buy]] ${itemCode(g.key)} · 💵 ${g.price} · ${g.stock} left · ${withEmoji(businessEmoji(g.shop), g.shop)}`, '🛒 No shop here. Try [[map]]'),
   'shop.buy': (d) => `🛍️ Bought ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.cost}`,
   'shop.sell': (d) => `💵 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.paid}`,
   'item.use': (d) => `Used ${withEmoji(itemEmoji(d.item), d.item)} · ❤️ ${d.health}`,
@@ -62,7 +64,7 @@ const OK: Record<string, (d: any) => string> = {
   'grow.plant': (d) => `🌱 Started ${d.quantity} plot(s): ${d.plots.map((id:number)=>'#'+id).join(', ')} · Ready in ${d.seconds}s · ${d.used}/${d.capacity} slots. [[grow]]`,
   'grow.harvest': (d) => `🌿 Harvested ${d.quantity}× ${d.item} from #${d.plot} · +${d.xp} skill XP\n${skillLine(d.skill)} · [[deal]] greenleaf ${d.quantity}`,
   'grow.abandon': (d) => `🗑️ Discarded plot #${d.plot}`,
-  'stash.list': (d) => rows('📦 Stash', d.items, (i) => `${withEmoji(itemEmoji(i.name), i.name)} ×${i.quantity}`, '📦 Your stash is empty'),
+  'stash.list': (d) => rows('📦 Stash', d.items, (i) => `${withEmoji(itemEmoji(i.name), i.name)} (#${itemCode(i.key??i.name)}) ×${i.quantity}`, '📦 Your stash is empty'),
   'stash.put': (d) => `📦 Stashed ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)}`,
   'stash.take': (d) => `🎒 Took ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)}`,
   'police.search': (d) => d.seized.length ? `👮 Seized from ${d.suspect}: ${d.seized.join(', ')}` : `👮 ${d.suspect} was clean`,
@@ -91,7 +93,7 @@ const OK: Record<string, (d: any) => string> = {
   'police.patrol': (d) => d.arrested?`🚔 Arrested ${d.suspect} · bounty ${d.bounty} · ${d.district}${up(d)}`:`🔎 Case #${d.code}: ${d.suspicion}% · [[patrol]] ${d.code} again after cooldown`,
   'police.arrest': (d) => `🚔 Arrested ${d.suspect} · ${d.seconds}s jail · bounty ${d.bounty}${up(d)}`,
   'crew.create': (d) => `🏴 Crew ${d.name} founded`,
-  'crew.invite': (d) => `✉️ Invited ${d.player} to ${d.crew}`,
+  'crew.invite': (d) => `✉️ Invited ${d.player} to ${d.crew}. [[crew]] join ${d.crew}`,
   'crew.join': (d) => `🤝 Welcome to ${d.name}`,
   'crew.leave': (d) => `👋 You left ${d.name}`,
   'crew.kick': (d) => `🥾 Removed ${d.player}`,
