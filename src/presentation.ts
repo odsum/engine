@@ -22,7 +22,7 @@ export function presentation(r: Result,catalog:Catalog=EMPTY_CATALOG): Visual | 
   const find=(kind:Kind,value:unknown)=>findRef(catalog,kind,value);
   const d = r.data ?? {};
   const v: Visual = {};
-  if (r.action === 'city.look' || r.action === 'city.travel' || (r.action==='police.patrol'&&d.arrested)) {
+  if (r.action === 'city.look' || r.action === 'city.travel' || r.action==='estate.travel' || (r.action==='police.patrol'&&d.arrested)) {
     if (typeof d.districtSlug === 'string' && typeof d.district === 'string') v.district = { slug: d.districtSlug, name: d.district };
     v.primary = find('district', d.districtSlug ?? d.district);
     if(r.action==='city.look')v.people=(d.people??[]).map((p:any)=>({name:p.name,npc:p.is_npc===true,job:p.title??undefined,...(typeof p.level==='number'?{level:p.level}:{}),...(p.npc_role?{role:p.npc_role}:{}),...(p.npc_art_key?{artKey:p.npc_art_key}:{}),...(p.relationship?{relationship:p.relationship}:{})}));
@@ -49,7 +49,8 @@ export function presentation(r: Result,catalog:Catalog=EMPTY_CATALOG): Visual | 
     if (['shop', 'item', 'gear', 'stash', 'street', 'grow'].includes(action)) v.primary = find('item', d.key ?? d.item);
     if (action === 'job') v.primary = find('job', d.title);
     if (action === 'crime' || action === 'police') v.primary = find('npc', d.target ?? d.suspect) ?? find('item', d.item ?? d.loot);
-    if (action === 'heist') v.primary = find('business', d.bank);
+    if (action === 'heist') v.primary = find('business', d.business??d.bank)??find('district',d.district);
+    if(action==='estate') v.primary=find('district',d.home?.district??d.district);
     if (action === 'bank') v.primary = find('business', 'bank');
   }
   return v.district || v.primary || v.subjects || v.goods || v.people || v.missions || v.nearbyGigs ? v : undefined;

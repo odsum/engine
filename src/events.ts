@@ -58,7 +58,7 @@ export async function feed(pool: pg.Pool, worldId: string, cityId: string, provi
 }
 
 // Trusted room relays receive public news once, and private events with explicit recipients.
-export async function botFeed(pool: pg.Pool, worldId: string, cityId: string, provider: string, after: number, online: string[], options:{publicOnly?:boolean;news?:boolean}={}) {
+export async function botFeed(pool: pg.Pool, worldId: string, cityId: string, provider: string, after: number, online: string[], options:{publicOnly?:boolean;news?:boolean;homeAlerts?:boolean}={}) {
   return transaction(pool, async (db) => {
     const { rows } = await db.query(
       'SELECT * FROM game_events WHERE world_id=$1 AND id>$2 AND city_id=$3 ORDER BY id LIMIT 50',
@@ -66,7 +66,8 @@ export async function botFeed(pool: pg.Pool, worldId: string, cityId: string, pr
     const events: Delivery[] = [];
     const allowed = new Set(online);
     for (const e of rows) {
-      if(options.news===false || options.publicOnly&&e.visibility!=='public')continue;
+      const addressedHomeAlert=options.homeAlerts===true&&e.event_type==='home.raid.alert'&&e.visibility==='character_private';
+      if(!addressedHomeAlert&&(options.news===false || options.publicOnly&&e.visibility!=='public'))continue;
       const d = await route(db, provider, e);
       if (!d || typeof d.text !== 'string') continue;
       d.to = d.to.filter(u => allowed.has(u));

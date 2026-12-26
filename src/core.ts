@@ -8,7 +8,7 @@ export type Character = {
 };
 export type Rng = () => number; // [0,1). Server side only; injectable for tests.
 export type World = { db: Db; config: Config; rng: Rng; requestId: string };
-export type Ctx = World & { character: Character; excludedAccounts?: string[] };
+export type Ctx = World & { character: Character; excludedAccounts?: string[]; onlineAccounts?: string[] };
 export type Params = Record<string, any>;
 
 export const one = async (db: Db, sql: string, args: unknown[] = []) => (await db.query(sql, args)).rows[0];
@@ -31,14 +31,15 @@ export async function audit(w: World, c: Character, action: string, targetId: st
 }
 
 // ---- money: every movement goes through the ledger ----
-export type Account = { kind: 'wallet' | 'bank' | 'business' | 'organization' | 'system'; key: string };
+export type Account = { kind: 'wallet' | 'bank' | 'business' | 'organization' | 'system' | 'vault'; key: string };
 export const wallet = (characterId: string): Account => ({ kind: 'wallet', key: characterId });
 export const bank = (characterId: string): Account => ({ kind: 'bank', key: characterId });
+export const vault = (deedId:string):Account => ({kind:'vault',key:deedId});
 export const system = (key: string): Account => ({ kind: 'system', key });
 
 async function accountId(w: World, worldId: string, a: Account): Promise<string> {
   const code = `${a.kind}:${a.key}`;
-  const owner = { wallet: 'character_id', bank: 'character_id', business: 'business_id', organization: 'organization_id', system: null }[a.kind];
+  const owner = { wallet: 'character_id', bank: 'character_id', business: 'business_id', organization: 'organization_id', system: null, vault: null }[a.kind];
   // NPC businesses and system accounts are money sources and sinks, so they may go negative.
   const negative = a.kind === 'system' || a.kind === 'business';
   await w.db.query(

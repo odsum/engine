@@ -27,11 +27,11 @@ async function streetReward(ctx:Ctx,eligible:boolean){
 }
 
 // Every crime leaves a record. A witness also opens a case against the suspect.
-export async function recordCrime(w: World, c: Character, type: 'fight' | 'theft' | 'bank_robbery' | 'other',
-  outcome: string, heat: number, witnessed: boolean, victimId?:string) {
+export async function recordCrime(w: World, c: Character, type: 'fight' | 'theft' | 'bank_robbery' | 'other' | 'burglary' | 'aggravated_burglary' | 'business_robbery',
+  outcome: string, heat: number, witnessed: boolean, victimId?:string, metadata:object={}) {
   const crime = await one(w.db,
     `INSERT INTO crime_records(world_id, city_id, district_id, primary_character_id, crime_type, outcome, heat_added, metadata)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [c.world_id, c.city_id, c.district_id, c.id, type, outcome, heat, victimId?{victimCharacterId:victimId}:{}]);
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [c.world_id, c.city_id, c.district_id, c.id, type, outcome, heat, {...metadata,...(victimId?{victimCharacterId:victimId}:{})}]);
   if (witnessed) {
     const k = await one(w.db,
       `INSERT INTO police_cases(world_id, city_id, department_id, crime_record_id, case_type)
@@ -168,15 +168,15 @@ export async function jail(w: World, suspect: Character, caseId: string | null, 
   const level = Math.max(1, await stars(w, suspect.id));
   const seized = await confiscate(w, suspect.id, true);
   await w.db.query(`UPDATE licences SET status='revoked', revoked_at=now() WHERE character_id=$1 AND status='active'`, [suspect.id]);
-  const sentence = sentenceFor(level,seized.length,Number(history.n),w.config);
+  const evidence=caseId?await one(w.db,`SELECT k.case_type,s.suspicion_score FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id WHERE k.id=$1 AND s.character_id=$2`,[caseId,suspect.id]):null;
+  const caseType=reason==='heist_caught'?'bank_robbery':evidence?.case_type??null;
+  const sentence = sentenceFor(level,seized.length,Number(history.n),w.config,caseType==='aggravated_burglary'?w.config.sleepingBurglarySentencePercent:100);
   const {seconds,priorOffences}=sentence;
   const district=await one(w.db,'SELECT slug,bail_percent FROM districts WHERE id=$1',[suspect.district_id]);
   const bailCost=districtBail(sentence.bailCost,district?.slug??'market',district?.bail_percent??100);
-  const evidence=caseId?await one(w.db,`SELECT k.case_type,s.suspicion_score FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id WHERE k.id=$1 AND s.character_id=$2`,[caseId,suspect.id]):null;
-  const caseType=reason==='heist_caught'?'bank_robbery':evidence?.case_type??null;
   const hearing=needsHearing(caseType,level,priorOffences);
   const hearingSeconds=hearing?Math.max(1,Math.floor(w.config.trialHearingSeconds)):0;
-  const evidenceScore=reason==='heist_caught'?100:Math.min(100,Math.max(0,Number(evidence?.suspicion_score??100)));
+  const evidenceScore=['heist_caught','property_heist_caught'].includes(reason)?100:Math.min(100,Math.max(0,Number(evidence?.suspicion_score??100)));
   const cash = await balance(w, suspect.world_id, wallet(suspect.id));
   const fine = Math.min(cash, level * w.config.finePerStar);
   const arrest = await one(w.db,
@@ -242,7 +242,7 @@ async function atBank(ctx: Ctx) {
   return b;
 }
 
-async function ready(ctx: Ctx) {
+export async function ready(ctx: Ctx) {
   await civilian(ctx);
   const cd = await one(ctx.db, `SELECT ceil(extract(epoch FROM available_at-now()))::int AS wait FROM cooldowns
     WHERE character_id=$1 AND action_key='heist' AND available_at>now()`, [ctx.character.id]);
@@ -279,7 +279,7 @@ export async function heistGo(ctx: Ctx) {
   const c = ctx.character, r = await planning(ctx);
   if (!r) throw new GameError('NO_HEIST');
   if (r.leader_character_id !== c.id) throw new GameError('FORBIDDEN', { reason: 'only the planner can start it' });
-  await civilian(ctx);
+  await ready(ctx);
   await atBank(ctx);
   // Only people still free and standing at the bank take part.
   const crew: (Character & { picks: boolean })[] = await all(ctx.db,
@@ -288,6 +288,7 @@ export async function heistGo(ctx: Ctx) {
      FROM bank_robbery_participants p JOIN characters c ON c.id=p.character_id
      WHERE p.robbery_id=$1 AND c.status='active' AND c.district_id=$2
        AND NOT EXISTS(SELECT 1 FROM police_officers o WHERE o.character_id=c.id AND o.status='active')
+       AND NOT EXISTS(SELECT 1 FROM cooldowns cd WHERE cd.character_id=c.id AND action_key='heist' AND available_at>now())
      ORDER BY (c.id=$3) DESC, c.name`, [r.id, c.district_id, c.id]);
   await settleEffects(ctx, c.world_id);
   const kit = new Map<string, Awaited<ReturnType<typeof gear>>>();

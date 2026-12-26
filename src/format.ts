@@ -28,8 +28,14 @@ const rows = (title: string, list: any[], line: (x: any) => string, empty: strin
 const streetProgress=(d:any)=>d.xp?' · ✨ +'+d.xp+' XP\n'+skillLine(d.skill)+up(d):'';
 const jailLine=(j:any)=>j.courtPhase==='pending'?`⚖️ Court hearing: ${j.hearingSeconds}s · Bail unavailable`:`🔒 Jail: ${j.remainingSeconds}s left · Bail ${j.bailCost}${j.priorOffences?' · Repeat offence':''}`;
 
+const homeText=(d:any)=>[d.home?`🏠 ${d.home.name} · ${d.home.districtName}${d.home.here?' · Home district':' · [[home]] go'} · Vault ${d.home.vault} · Debt ${d.home.mortgage}`:'🏠 No base yet. [[properties]]',
+  ...(d.home?.security?[`🛡️ Alarm: ${d.home.security.alarm?'Installed':'Off · [[home]] alarm ('+d.home.security.alarmCost+' bank)'} · Police: ${d.home.security.patrolActive?Math.ceil(d.home.security.remainingSeconds/60)+' min left':'Off · [[home]] police ('+d.home.security.patrolCost+' bank)'}`]:[]),
+  ...(d.home?['🔐 [[vault]] deposit <amount> · [[vault]] withdraw <amount>']:[]),`🎒 Bag: ${d.bag.length} kinds · [[bag]]`,`🛡️ Gear: ${d.gear.items.filter((i:any)=>i.equipped).length} equipped · [[gear]]`,
+  ...d.incidents.map((i:any)=>`🚨 ${i.property}: ${i.outcome} · Vault loss ${i.loss}${i.sleeping?' · Sleeping':''}${i.alarm?' · Alarm':''}${i.patrol?' · Police detail':''}`)].join('\n');
+const raidText=(d:any)=>[`🚨 ${d.kind==='home'?'Home raid':'Business raid'} · ${d.target} · ${d.status.toUpperCase()}`,d.defended?'⚔️ Owner resisted':d.kind==='home'?'Owner away / no battle':'Security response',d.sleeping?'🌙 Sleeping-home offence · aggravated sentence':null,d.status==='success'?`💵 Take ${d.total}${d.loot?' · '+d.loot:''}`:null,d.arrested?'🚔 Arrested · [[court]]':'🚔 Police case opened'].filter(Boolean).join('\n');
+
 const OK: Record<string, (d: any) => string> = {
-  'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[academy]] · [[properties]] · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
+  'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[academy]] · [[properties]] · [[home]] status · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
   'help.full': (d) => `📖 Commands\n${d.commands.join('\n')}`,
   'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : d.status==='hospitalized'?' (🏥 hospital)':''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}${d.jail?'\n'+jailLine(d.jail):''}${d.hospital?`\n🏥 Hospital: ${d.hospital.remainingSeconds}s left`:''}`,
   'inventory.list': (d) => rows('🎒 Inventory', d.items, (i) => `${withEmoji(itemEmoji(i.key ?? i.name), i.name)} (#${itemCode(i.key??i.name)}) ×${i.quantity}`, '🎒 Your inventory is empty'),
@@ -63,10 +69,23 @@ const OK: Record<string, (d: any) => string> = {
   'skills.list': (d) => rows('⭐ Career skills',d.skills,skillLine,'No skills'),
   'training.list': (d) => [`🎓 City Academy · ${d.district??"Downtown"} · ${d.cost} per session · +${d.gain} skill XP`,d.here?'Choose a workshop:':((d.travelCode??(d.district===undefined?districtCode('downtown'):null))?'[[go]] '+(d.travelCode??districtCode('downtown'))+' to attend workshops':'Check [[map]] for the academy'),...d.courses.map((s:any)=>`${skillLine(s)} · ${s.nextAt===null?'Certified':`[[train]] ${s.key}`}`)].join('\n'),
   'training.train': (d) => `🎓 Workshop complete · +${d.gain} skill XP · ${d.cost} paid\n${skillLine(d.skill)}${d.skill.nextAt===null?' · Certified!':''}`,
-  'estate.list': (d) => [`🏙️ Property portfolio · ${d.rentPerHour}/hour · ${d.pending} ready`,...d.properties.map((p:any)=>`#${p.id} ${p.name} · ${p.districtName} · ${p.owned?`Owned · ${p.rent}/h · ${p.pending} rent ready · [[property]] sell ${p.id}`:`${p.price} bank · Lv ${p.level} · ${p.rent}/h · [[property]] buy ${p.id}`}`),`[[property]] collect · Rent stores ${d.cap} hours maximum`].join('\n'),
-  'estate.buy': (d) => `🏠 Purchased ${d.name} · ${d.cost} from bank · ${d.rent}/hour rent`,
-  'estate.collect': (d) => d.total?`🏠 Rent collected · +${d.total} to bank`:'🏠 No rent ready yet. Check [[properties]].',
-  'estate.sell': (d) => `🏠 Sold ${d.name} · +${d.price} to bank${d.rent?' · '+d.rent+' rent collected':''}`,
+  'estate.list': (d) => [`🏙️ Property portfolio · ${d.rentPerHour}/hour · ${d.pending} ready`,...d.properties.map((p:any)=>`#${p.id} ${p.name} · ${p.districtName} · ${p.owned?`Owned · ${p.rent}/h · ${p.pending} rent ready · Market ${p.marketValue} · Resale ${p.resale} · Debt ${p.mortgage} · Equity ${p.equity}${p.home?' · 🏠 Home':''} · [[home]] ${p.id} · [[property]] sell ${p.id}`:`${p.price} bank · Lv ${p.level} · ${p.rent}/h · Down ${p.down} · [[property]] buy ${p.id} · [[property]] mortgage ${p.id}`}`),`[[property]] collect · Rent stores ${d.cap} hours maximum`].join('\n'),
+  'estate.buy': (d) => `🏠 Purchased ${d.name} · ${d.cost} from bank · ${d.rent}/hour rent${d.home?' · Home base set':''}\n[[home]] ${d.id} · [[home]] go`,
+  'estate.finance': (d) => `🏠 Mortgage approved · ${d.name} · Down ${d.cost} · Debt ${d.mortgage} · Rent ${d.rent}/h\n[[home]] ${d.id} · [[property]] collect`,
+  'estate.pay': (d) => `🏠 Loan payment ${d.paid} · Debt remaining ${d.mortgage} · ${d.name}`,
+  'estate.collect': (d) => d.total||d.debtPaid?`🏠 Rent collected · +${d.total} to bank${d.debtPaid?' · '+d.debtPaid+' loan repaid':''}`:'🏠 No rent ready yet. Check [[properties]].',
+  'estate.sell': (d) => `🏠 Sold ${d.name} · ${d.price>=0?'+':''}${d.price} to bank${d.rent?' · '+d.rent+' rent collected':''}${d.debtPaid?' · '+d.debtPaid+' loan settled':''}${d.vaultReturned?' · Vault returned '+d.vaultReturned:''}`,
+  'estate.home': homeText,
+  'estate.select': homeText,
+  'estate.security': homeText,
+  'estate.alarm': (d) => `🛡️ Alarm installed · ${d.name} · ${d.cost} from bank
+[[home]] security`,
+  'estate.patrol': (d) => `🚔 Police detail hired · ${d.name} · ${Math.ceil(d.security.remainingSeconds/60)} min · ${d.cost} from bank
+[[home]] security`,
+  'estate.travel': (d) => `🏠 Home · ${d.name} · You arrived at ${d.district}\n[[home]] status · [[vault]]`,
+  'estate.deposit': (d) => `🔐 Vault secured · +${d.amount} · Balance ${d.vault}`,
+  'estate.withdraw': (d) => `🔐 Vault withdrawal · −${d.amount} · Balance ${d.vault}`,
+  'heist.target': raidText,'heist.house': raidText,'heist.business': raidText,
   'hospital.status': (d) => d.stay?`🏥 Hospital: ${d.stay.remainingSeconds}s left · ${d.stay.reason==='shot'?'Gunshot':'Knockout'}${d.stay.treatment_used?' · Treatment already used':` · [[treat]] ${itemCode('clinic-wrap')} or [[treat]] ${itemCode('medkit')} once`}`:'🏥 Not hospitalized.',
   'hospital.treat': (d) => `🏥 Used ${d.item} · ${d.remainingSeconds?d.remainingSeconds+'s recovery left':'Recovered and discharged'}`,
   'police.court': (d) => d.jail?jailLine(d.jail)+(d.jail.courtPhase==='pending'?' · Hearing is automatic':' · [[bail]] to leave early'):['⚖️ No active jail or court record.',...(d.rates?['Bail per '+d.block+'s of sentence:',...d.rates.map((r:any)=>r.slug+': '+r.rate)]:[])].join('\n'),
@@ -149,6 +168,8 @@ const ERRORS: Record<string, string> = {
   USE_DEAL: '🕶️ Dealers earn with [[deal]] or [[grow]]', NO_GROUNDS: '⚖️ No grounds to search them',
   PLAYER_NOT_FOUND: '🔍 No such player', NO_INVITE: '✉️ No invite from that crew', INTERNAL_ERROR: '🛠️ Something went wrong',
   NO_ACADEMY_HERE:'🎓 Workshops are downtown. [[go]] 1', UNKNOWN_COURSE:'🎓 Unknown workshop. [[academy]]',SKILL_MASTERED:'🎓 Already certified in this skill',
+  HOME_PATROL_ACTIVE:'🚔 A police detail is already active. [[home]] security',HOME_ALARM_INSTALLED:'🛡️ Alarm already installed. [[home]] security',
+  NO_HOME:'🏠 Choose an owned base. [[properties]]',HOME_NOT_HERE:'🏠 Visit your home first: [[home]] go',NO_MORTGAGE:'🏠 This deed has no remaining mortgage',RAID_TARGET_NOT_FOUND:'🚨 No eligible target. [[look]] or [[heist]] business <name>',RAID_INVALID_TARGET:'🚨 That target cannot be raided',RAID_PROTECTED:'🛡️ This target is protected or recently raided. Try later.',USE_BANK_HEIST:'🏦 Bank jobs use [[heist]] plan, then [[heist]] go',
   UNKNOWN_PROPERTY:'🏠 Unknown property. [[properties]]',PROPERTY_OWNED:'🏠 You already own a unit of this type in this city',PROPERTY_NOT_OWNED:'🏠 You do not own that property here',
   NOT_IN_HOSPITAL:'🏥 You are not hospitalized',TREATMENT_USED:'🏥 Treatment already used during this stay',NOT_MEDICAL_ITEM:'🏥 Use a medical treatment item',
 };
@@ -163,6 +184,7 @@ export function toText(r: Result, prefix = WIRE_PREFIX,catalog:Catalog=EMPTY_CAT
   if(r.error.code==='AWAITING_COURT'||r.error.code==='IN_JAIL'&&r.error.details.courtPhase==='pending')return renderCommandText(`⚖️ Awaiting court · ${r.error.details.hearingSeconds??r.error.details.remainingSeconds}s until hearing · Bail unavailable. [[court]]`,prefix);
   if(r.error.code==='IN_HOSPITAL')return renderCommandText(`🏥 Recovering in hospital · ${r.error.details.remainingSeconds}s left. [[hospital]]`,prefix);
   if(r.error.code==='IN_JAIL'&&typeof r.error.details.remainingSeconds==='number')return renderCommandText(`🔒 You are in jail · ${r.error.details.remainingSeconds}s left · Bail ${r.error.details.bailCost}. [[bail]] or wait`,prefix);
+  if(r.error.code==='RAID_WRONG_DISTRICT')return renderCommandText('📍 Target is in '+String(r.error.details.district)+' · [[go]] '+String(r.error.details.travel),prefix);
   if(['INVALID_COMMAND','INVALID_ARGUMENT'].includes(r.error.code)&&Array.isArray(r.error.details.usage)){
     return displayCommandText((r.error.code==='INVALID_COMMAND'?'❓ Unknown command. Try:':'⚠️ Usage:')+'\n'+r.error.details.usage.join('\n'),prefix);
   }

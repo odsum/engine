@@ -57,10 +57,10 @@ const field = (b: Record<string, unknown>, name: string, max: number): string =>
 export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string> = {}) {
   const botKeys=normalizeBotKeys(providedBotKeys);
   // Separate, room-scoped credentials; never use player tokens as relay credentials.
-  const relays = new Map<string, { id: string; operator: string; at: number; last: number; count: number; commandTimes: number[]; users: Map<string, number>; naming:Map<string,number> }>();
+  const relays = new Map<string, { id: string; operator: string; at: number; last: number; count: number; commandTimes: number[]; users: Map<string, number>; naming:Map<string,number>; roster?:Set<string>; rosterAt?:number }>();
   const dashboardCalls=new Map<string,number[]>();
   const worldId = stableId('world', WORLD);
-  const presence = new Map<string, { room: string; at: number }>(); // username -> where they are playing
+  const presence = new Map<string, { room: string; at: number; direct:boolean }>(); // username -> where they are playing
 
   const live = (user: string) => {
     const p = presence.get(user);
@@ -78,6 +78,22 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     if(!operators.length||!/^\?(?:ranks|leaderboard|career|election|vote)(?:\s|$)/i.test(text))return {};
     const r=await pool.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=ANY($2)',[PROVIDER,operators]);
     return {excludedAccounts:r.rows.map(x=>x.account_id)};
+  }
+
+  async function gameplayOptions(room:string,text:string){
+    const normal=await rankingOptions(text);
+    let action:string;try{action=parse(text).command.name;}catch{return normal;}
+    if(!['heist.target','heist.house','heist.business'].includes(action))return normal;
+    const operators=activeOperators(),lease=relays.get(room);
+    const online=new Set([...presence.keys()].filter(u=>live(u)?.room===room&&live(u)?.direct));
+    // The signed-in operator supplies the native roster (levels only; not private-event recipients).
+    if(lease&&Date.now()-lease.at<LEASE_MS&&Date.now()-(lease.rosterAt??0)<LEASE_MS){
+      for(const user of lease.roster??[])online.add(user);
+    }
+    for(const u of operators)online.delete(u);
+    const users=[...new Set([...online,...operators])];
+    const found=users.length?(await pool.query('SELECT account_id,provider_user_id FROM platform_identities WHERE provider=$1 AND provider_user_id=ANY($2::text[])',[PROVIDER,users])).rows:[];
+    return {onlineAccounts:found.filter(r=>online.has(r.provider_user_id)).map(r=>r.account_id),excludedAccounts:found.filter(r=>operators.has(r.provider_user_id)).map(r=>r.account_id)};
   }
 
   async function userOf(req: IncomingMessage): Promise<string> {
@@ -125,7 +141,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     return true;
   });
 
-  async function enter(user: string, room: string, b: Record<string, unknown>) {
+  async function enter(user: string, room: string, b: Record<string, unknown>,viaRelay=false) {
     assertPlayer(user);
     const elsewhere = live(user);
     if (elsewhere && elsewhere.room !== room) throw new HttpError(409, 'playing elsewhere', { room: elsewhere.room });
@@ -136,20 +152,20 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       registered = true;
     }
     assertPlayer(user);
-    presence.set(user, { room, at: Date.now() });
+    presence.set(user, { room, at: Date.now(),direct:!viaRelay||!!(elsewhere?.room===room&&elsewhere.direct) });
     const joined = await moveHere(user, city!.city_id);
     const cursor = (await pool.query('SELECT COALESCE(max(id),0) AS n FROM game_events WHERE world_id=$1', [worldId])).rows[0].n;
     return { city: city!.name, registered, joined, cursor: Number(cursor) };
   }
 
   // Commands and news are only served to the room the player is in.
-  async function here(user: string, room: string) {
+  async function here(user: string, room: string,viaRelay=false) {
     assertPlayer(user);
     const p = live(user);
     if (p && p.room !== room) throw new HttpError(409, 'playing elsewhere', { room: p.room });
     const city = p && (await roomCity(room));
     if (!city) throw new HttpError(409, 'not in this room');
-    p.at = Date.now();
+    p.at = Date.now();if(!viaRelay)p.direct=true;
     return city;
   }
 
@@ -233,8 +249,9 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     if (action === 'events') {
       if (!Number.isSafeInteger(b.after) || Number(b.after) < 0 || !Array.isArray(b.online) || b.online.length > 100)
         throw new HttpError(400, 'bad event request');
+      if(Array.isArray(b.levelUsers)){lease.roster=new Set(b.levelUsers.slice(0,100).filter((u):u is string=>typeof u==='string'&&USER.test(u.toLowerCase())).map(u=>u.toLowerCase()));lease.rosterAt=now;}
       const online = b.online.filter((u): u is string => typeof u === 'string' && USER.test(u) && u !== 'guest' && !activeOperators().has(u.toLowerCase()));
-      return {...await botFeed(pool, worldId, city.city_id, PROVIDER, Number(b.after), online, {publicOnly:true, news:b.news!==false}),players:await levels(room,city.city_id,Array.isArray(b.levelUsers)?b.levelUsers:[])};
+      return {...await botFeed(pool, worldId, city.city_id, PROVIDER, Number(b.after), online, {publicOnly:true, news:b.news!==false,homeAlerts:b.homeAlerts===true}),players:await levels(room,city.city_id,Array.isArray(b.levelUsers)?b.levelUsers:[])};
     }
     const user = field(b, 'username', 32).toLowerCase();
     const text = field(b, 'text', 200), messageId = field(b, 'messageId', 100);
@@ -279,17 +296,17 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     if (/^\?help(?:\s+full)?$/i.test(text)) {
       const full=/\sfull$/i.test(text);
       const commands=full?[wireCommand('join <name>'),...COMMANDS.map(c=>usage(c))]:
-        ['join <gamename>','map','go <district>','hustle','gig <id>','jobs','apply <job>','work','me','bank','gear','academy','properties','hospital','court','help full'].map(wireCommand);
+        ['join <gamename>','map','go <district>','hustle','gig <id>','jobs','apply <job>','work','me','bank','gear','academy','properties','home <id>','home status','vault','heist <target>','hospital','court','help full'].map(wireCommand);
       return {reply:{text:['📖 Commands',...commands].join('\n'),private:true,action:'help.get',ok:true}};
     }
     // Reserve bot-created usernames so an unauthenticated /players claim cannot take them.
     // Existing directly claimed players keep their token; bot relay is a trusted room operator.
     await pool.query('INSERT INTO player_tokens(provider, username, token_hash) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
       [PROVIDER, user, sha(randomBytes(32).toString('base64url'))]);
-    if (live(user)?.room !== room) await enter(user, room, {});
-    const seat = await here(user, room);
+    if (live(user)?.room !== room) await enter(user, room, {},true);
+    const seat = await here(user, room,true);
     const message = { provider: PROVIDER, userId: user, messageId: stableId('relay', room, user, messageId), text };
-    const reply = await handleMessage(pool, worldId, message, { cityId: seat.city_id,...await rankingOptions(message.text) });
+    const reply = await handleMessage(pool, worldId, message, { cityId: seat.city_id,...await gameplayOptions(room,message.text) });
     // Use the authoritative channel policy, not the general presentation's private flag.
     return { reply:relayReply(reply,seat.name,publicOnly) };
   }
@@ -339,7 +356,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       const text=field(b,'text',200);
       return { reply: await handleMessage(pool, worldId, {
         provider: PROVIDER, userId: user, messageId: field(b, 'messageId', 100), text,
-      }, { cityId: city.city_id,...await rankingOptions(text) }) };
+      }, { cityId: city.city_id,...await gameplayOptions(room,text) }) };
     }
     throw new HttpError(405, 'method not allowed');
   }

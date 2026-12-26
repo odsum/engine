@@ -524,6 +524,7 @@ test('real jail history escalates, expires, preserves bail price, releases once,
 test('academy and property portfolio use existing XP and transactional bank ledger',async()=>{
   await reset();
   await ok('student','?join Student',/Welcome/);
+  await q("UPDATE worlds SET config=config||'{\"propertyMarketSwingPercent\":0}'::jsonb WHERE id=$1",[world]);
   await fund('Student',2000);await set('Student','level',3);
   await ok('student','?train creative',/downtown/i);
   await ok('student','?go 1',/Downtown/);
@@ -647,4 +648,55 @@ test('NPC memory persists across failed mugging, replay, talking and renames',as
   await q("UPDATE npc_relationships SET last_talk_at=now()-interval '6 minutes' WHERE npc_character_id=$1 AND other_character_id=$2",[npc.id,player]);
   await ok('rapport',text,/wary/);
   assert.equal((await memory()).affinity,-19);
+});
+
+test('home security, vault, mortgage and offline raid share real ledger and court state',async()=>{
+  await reset();
+  await q("UPDATE worlds SET config=config||'{\"propertyMarketSwingPercent\":0}'::jsonb WHERE id=$1",[world]);
+  await q("UPDATE property_definitions SET price_minor=650 WHERE world_id=$1 AND property_key='market-loft'",[world]);
+  await ok('landlord','?join LandLord',/Welcome/);await ok('intruder','?join Intruder',/Welcome/);
+  await fund('LandLord',4000);await set('LandLord','level',3);await set('Intruder','level',3);
+  await ok('landlord','?deposit 3000',/3000/);
+  await ok('landlord','?property buy 1',/Market Loft/);
+  await ok('landlord','?property mortgage 3',/Mortgage approved/);
+  const owner=await idOf('LandLord'),attacker=await idOf('Intruder');
+  const deed=async(key='market-loft')=>(await q('SELECT * FROM property_deeds WHERE character_id=$1 AND property_key=$2',[owner,key]))[0];
+  const ledger=async(code:string)=>(await q(`SELECT COALESCE(SUM(e.amount_minor),0)::int AS n FROM ledger_accounts a
+    JOIN transaction_entries e ON e.ledger_account_id=a.id WHERE a.world_id=$1 AND a.account_code=$2`,[world,code]))[0].n;
+  assert.equal((await deed()).is_home,true);
+  assert.equal((await deed('downtown-suite')).mortgage_minor,1232);
+  await ok('landlord','?home 3',/Civic Office Suite/);assert.equal((await deed('downtown-suite')).is_home,true);
+  await ok('landlord','?home 1',/Market Loft/);
+  await at('LandLord','market');await at('Intruder','market');
+  await ok('landlord','?vault deposit 200',/Balance 200/);
+  const safe='vault:'+ (await deed()).id;
+  let bank=await ledger('bank:'+owner);
+  await ok('landlord','?home alarm',/Alarm installed/);assert.equal(await ledger('bank:'+owner),bank-120);
+  await ok('landlord','?home alarm',/already installed/);
+  await ok('landlord','?home police',/Police detail hired/);
+  await ok('landlord','?home police',/already active/);assert.equal(await ledger('bank:'+owner),bank-220);
+  assert.equal((await deed()).alarm_installed,true);assert.equal((await deed('downtown-suite')).alarm_installed,false);
+  // Patrol expires by timestamp, with no background charge.
+  await q("UPDATE property_deeds SET patrol_until=now()-interval '1 second' WHERE id=$1",[(await deed()).id]);
+  await ok('landlord','?home security',/Police: Off/);
+  assert.equal(await ledger('bank:'+owner),bank-220);
+  bank=await ledger('bank:'+owner);
+  const raid=async(rng:()=>number)=>(await handleMessage(pool,world,{provider:'test',userId:'intruder',messageId:uuid(),text:'?heist landlord'},{rng,onlineAccounts:[]}))!;
+  const won=await raid(win);assert.equal(won.ok,true);assert.match(won.text,/SUCCESS/);
+  assert.equal(await ledger(safe),160);assert.equal(await ledger('bank:'+owner),bank);
+  const first=(await q('SELECT * FROM home_incidents WHERE owner_id=$1 ORDER BY occurred_at DESC LIMIT 1',[owner]))[0];
+  assert.equal(first.sleeping,true);assert.equal(first.alarm,true);assert.equal(first.lost_minor,40);
+  assert.equal((await raid(win)).ok,false);
+  await q("DELETE FROM cooldowns WHERE character_id IN ($1,$2)",[owner,attacker]);
+  await q('UPDATE property_deeds SET raid_ready_at=NULL WHERE id=$1',[(await deed()).id]);
+  await ok('landlord','?home police',/Police detail hired/);
+  const caught=await raid(()=>.65);assert.match(caught.text,/ARRESTED/);
+  const record=(await q(`SELECT j.court_phase,j.sentence_seconds,k.case_type FROM jail_records j JOIN arrests a ON a.id=j.arrest_id
+    JOIN police_cases k ON k.id=a.case_id WHERE j.character_id=$1 ORDER BY j.started_at DESC LIMIT 1`,[attacker]))[0];
+  assert.equal(record.case_type,'aggravated_burglary');assert.equal(record.court_phase,'pending');assert.ok(record.sentence_seconds>=158);
+  await q("UPDATE property_deeds SET rent_cursor=now()-interval '2 hours 1 minute' WHERE character_id=$1 AND property_key='downtown-suite'",[owner]);
+  await ok('landlord','?property collect',/120 loan repaid/);
+  assert.equal((await deed('downtown-suite')).mortgage_minor,1112);
+  await ok('landlord','?property sell 1',/Vault returned 160/);
+  assert.equal(await ledger(safe),0);assert.equal((await deed('downtown-suite')).is_home,true);
 });

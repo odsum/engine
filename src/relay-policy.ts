@@ -9,7 +9,7 @@ const PUBLIC = new Set([
   'city.news','city.map','city.look','city.travel','npc.talk','shop.list','shop.buy','shop.sell',
   'job.list','job.apply','job.quit','job.work','street.prices','street.deal',
   'hustle.list','hustle.accept','hustle.complete','hustle.quick',
-  'crime.fight','crime.mug','crime.steal','heist.plan','heist.join','heist.go',
+  'crime.fight','crime.mug','crime.steal','heist.plan','heist.join','heist.go','heist.house','heist.business','heist.target',
   'police.arrest','police.bail','crew.create','crew.invite','crew.join','crew.leave','crew.kick',
 ]);
 export const onboardingText = renderCommandText('👋 Welcome! Choose your game name: [[join]] <gamename> (2–20 characters). Then [[hustle]] or [[jobs]].');
@@ -26,7 +26,7 @@ export function relayReply(reply:Reply,city:string,publicOnly:boolean):Reply {
     return {text:reply.ok?renderCommandText('Welcome to '+city+'! Try [[look]], [[jobs]] or [[hustle]].'):reply.text,private:false,action:reply.action,ok:reply.ok};
   }
   if(PUBLIC.has(reply.action)){
-    let text=reply.ok||['GIG_WRONG_DISTRICT','UNKNOWN_PLACE','ALREADY_THERE','COOLDOWN_ACTIVE','MISSION_EXPIRED','MISSION_UNAVAILABLE','TARGET_NOT_HERE','INVALID_ARGUMENT','JOB_NOT_FOUND','ITEM_NOT_FOUND'].includes(reply.errorCode??'')?reply.text:renderCommandText('⚠️ Could not complete that action. Check [[help]] and try again.');
+    let text=reply.ok||['GIG_WRONG_DISTRICT','RAID_WRONG_DISTRICT','RAID_PROTECTED','RAID_TARGET_NOT_FOUND','USE_BANK_HEIST','UNKNOWN_PLACE','ALREADY_THERE','COOLDOWN_ACTIVE','MISSION_EXPIRED','MISSION_UNAVAILABLE','TARGET_NOT_HERE','INVALID_ARGUMENT','JOB_NOT_FOUND','ITEM_NOT_FOUND'].includes(reply.errorCode??'')?reply.text:renderCommandText('⚠️ Could not complete that action. Check [[help]] and try again.');
     // The offer board is public, but ongoing personal deliveries aren't.
     if(reply.ok&&reply.action==='hustle.list')text=text.split('\n').filter(line=>!line.includes('⏳ yours')).join('\n');
     // No disclosure of bail costs or the outcome of a private investigation.

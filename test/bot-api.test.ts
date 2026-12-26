@@ -170,3 +170,19 @@ test('normalized room keys can authenticate without DB access, and remain scoped
     assert.equal((await call('beta',key)).status,401);
   }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
 });
+
+test('home alerts are explicitly opt-in, recipient-scoped and independent of public news',async()=>{
+  const events=[
+    {id:1,visibility:'public',event_type:'job.hired',payload:{text:'Public'}},
+    {id:2,visibility:'character_private',event_type:'home.raid.alert',actor_character_id:'owner',payload:{text:'Home alert'}},
+    {id:3,visibility:'character_private',event_type:'estate.security',actor_character_id:'owner',payload:{text:'Alarm paid'}},
+    {id:4,visibility:'character_private',event_type:'home.raid.alert',actor_character_id:'offline',payload:{text:'Other home'}}
+  ];
+  const query=async(sql:string,args:any[])=>sql.startsWith('SELECT * FROM game_events')?{rows:events}:
+    sql.includes('SELECT p.provider_user_id')?{rows:[{u:args[1]}]}:{rows:[]};
+  const pool={connect:async()=>({query,release(){}})} as unknown as pg.Pool;
+  assert.deepEqual(await botFeed(pool,'world','city','stumblechat',0,['owner'],{publicOnly:true,news:false,homeAlerts:true}),{
+    events:[{id:2,type:'home.raid.alert',text:'Home alert',room:false,to:['owner']}],cursor:4
+  });
+  assert.deepEqual(await botFeed(pool,'world','city','stumblechat',0,['owner'],{publicOnly:true,news:false}),{events:[],cursor:4});
+});

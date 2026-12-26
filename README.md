@@ -526,7 +526,7 @@ chat; examples below show the command names without a prefix.
 | `properties` | See all four properties and accrued rent in your city |
 | `property buy 1` | Buy a unit using bank funds (minimum character level applies) |
 | `property collect` | Collect all due rent in the current city into your bank |
-| `property sell 1` | Sell at 75% of purchase price, plus pending rent |
+| `property sell 1` | Sell at 75% of current market quote, settling debt, pending rent and vault |
 | `hospital` | View recovery countdown |
 | `treat 21` or `treat 4` | Use one Clinic Dressing or Trauma Kit to shorten a hospital stay |
 | `court`, `bail` | Check hearing or bail status; pay bail when eligible |
@@ -603,3 +603,51 @@ fights, searches and arrests can build hostility. The relationship persists
 through reconnects and renames. NPCs prefer hostile rather than friendly
 targets when making their simulated crime/recruitment choices. See
 DATABASE_SETTINGS.md for the relationship configuration.
+
+
+### Home, property market and security (0.17.25 / migration 016)
+
+All command examples below omit the configured chat prefix; use the prefix selected in DAYZVIEW.
+The first deed automatically becomes your home. Each city has one selected home, with a
+separate cash vault, alarm installation and police-detail lease for every deed. Use the
+Estate panel or these commands:
+
+| Command | Action |
+| --- | --- |
+| `properties` | Live market prices, rent, equity, mortgage, home selection |
+| `property buy 1` / `property mortgage 1` | Buy outright or finance with bank cash |
+| `property pay 1 100` / `property collect` | Repay debt or collect rent (rent services loan first) |
+| `home 3` | Select owned property #3 as your home |
+| `home go` / `home status` | Travel to your base / view vault, bag, gear and last five security incidents |
+| `vault deposit 100` / `vault withdraw 100` | Store or retrieve wallet cash at your home district |
+| `home security` | View alarm and patrol status |
+| `home alarm` | Install a permanent basic alarm (120 bank cash by default) |
+| `home police` | Hire a 30-minute NPC police detail (100 bank cash by default) |
+| `heist playername` / `heist house playername` | Attempt a player's selected home |
+| `heist business grocery` | Attempt a local non-bank business |
+| `heist plan` / `heist join` / `heist go` | Existing crew bank heist |
+
+The daily quote is the same for everybody in a city/property type, with a default ±12% swing.
+Mortgage defaults: 30% down, one-time 10% principal fee, no compounding interest.
+Rent first repays debt with any remainder deposited in bank. Selling clears debt, collects
+pending rent, and moves vault cash into bank; an insufficient shortfall prevents the sale.
+Security is attached to a deed, not the character; switching homes does not move it.
+Alarm and patrol purchases use bank funds remotely, are private and cannot be charged twice
+while installed/active. A patrol expires automatically (no automatic renewal or billing).
+Both reduce raid success and increase arrest chance; neither guarantees complete protection.
+On sale, the security package ends without a separate refund.
+
+Targeted raids are one-command simulated encounters with a level-2 minimum and shared heist
+cooldown. Travel to the target district first. A home owner present in the home district can
+resist; sleeping owners may resist through automatic simulation. In-room presence is obtained
+from direct game connections and the authenticated host's room roster; standalone clients fall
+back to recent gameplay. Sleeping-home cases carry 175% sentence severity by default and pass
+through court. Home loss is capped at 20% of actual vault cash and 150 per attempt, with a
+30-minute victim cooldown. No bank or bag theft, no PvP experience rewards. Business raids
+have independent shop cooldowns and can transfer limited actual shop cash/stock.
+All valid raid attempts create criminal records, cases and private incident history.
+Live victim alerts go only to the owner (bot PM when available, local DAYZVIEW card otherwise);
+offline players can review their saved security log on return. Public city news remains optional.
+
+Backup PostgreSQL before upgrade; migration 016 adds data without resetting existing deeds.
+See [database settings](DATABASE_SETTINGS.md) to tune security costs, duration and balance.

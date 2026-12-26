@@ -1,6 +1,7 @@
 // Private, read-only UI snapshot. It does not execute commands or consume their
 // rate limit. The engine handlers are still the authority for every action.
 import { all,one,type Ctx } from './core.ts';
+import {list as estateList,homeStatus} from './handlers/estate.ts';
 import { profile,inventory,look,shop } from './handlers/city.ts';
 import { COMMANDS } from './commands.ts';
 import { DEFAULTS } from './config.ts';
@@ -35,9 +36,9 @@ export async function panelState(db:Db,worldId:string,cityId:string,provider:str
   const cds=await all(db,`SELECT action_key,ceil(extract(epoch FROM available_at-clock_timestamp()))::int AS seconds FROM cooldowns WHERE character_id=$1 AND available_at>clock_timestamp()`,[c.id]);
   const local=await look(ctx);
   const people=local.people.map((p:any)=>({name:p.name,npc:p.is_npc===true,level:p.level,job:p.title??undefined,role:p.npc_role??undefined,artKey:p.npc_art_key??undefined,relationship:p.relationship}));
-  return {joined:true,profile:p,people,availability:{...facts,district:c.district_slug,inventory:held.items,goods:(await shop(ctx)).goods,
+  return {joined:true,profile:p,people,estate:await estateList(ctx),home:await homeStatus(ctx),availability:{...facts,district:c.district_slug,inventory:held.items,goods:(await shop(ctx)).goods,
     cooldowns:Object.fromEntries(cds.map(r=>[r.action_key,r.seconds])),licence:await licensed(ctx,c.id),contraband:await holdsContraband(ctx,c.id),carried:await carriedSubstances(ctx,c.id),effect:await effect(ctx,c.id)??null,
-    rules:{substancesEnabled:config.substancesEnabled,carryLimit:config.carryLimit,licenceCost:config.licenceCost,academyDistrict:config.academyDistrict,trainingCost:config.trainingCost,maxActiveMissions:config.maxActiveMissions,crewCreateCost:config.crewCreateCost}}};
+    rules:{substancesEnabled:config.substancesEnabled,carryLimit:config.carryLimit,licenceCost:config.licenceCost,academyDistrict:config.academyDistrict,trainingCost:config.trainingCost,maxActiveMissions:config.maxActiveMissions,crewCreateCost:config.crewCreateCost,homeRaidMinLevel:config.homeRaidMinLevel}}};
 }
 export async function roomLevels(db:pg.Pool,worldId:string,cityId:string,provider:string,users:string[]){
   if(!users.length)return [];

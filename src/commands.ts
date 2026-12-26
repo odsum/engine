@@ -11,6 +11,7 @@ import * as growing from './handlers/growing.ts';
 import { talk, news } from './handlers/social.ts';
 import { skills } from './skills.ts';
 import * as training from './handlers/training.ts';
+import * as raids from './handlers/raids.ts';
 import * as estate from './handlers/estate.ts';
 import { status as hospital, treat } from './hospital.ts';
 import { court } from './sentencing.ts';
@@ -73,6 +74,16 @@ export const COMMANDS: Command[] = [
   def('train', 'training.train', 'Build a skill at a workshop', 'mutation', training.train, { skill: str }, { cooldownKey: 'trainingCooldownSeconds' }),
   def('properties|property|estate', 'estate.list', 'Your property portfolio', 'query', estate.list),
   def('property buy', 'estate.buy', 'Purchase a local property unit using your bank balance', 'mutation', estate.buy, {property_id:num}),
+  def('property mortgage', 'estate.finance', 'Buy property with a down payment and a rent-serviced mortgage', 'mutation', estate.finance, {property_id:num}),
+  def('property pay', 'estate.pay', 'Pay down mortgage from bank', 'mutation', estate.pay, {property_id:num,amount:num}),
+  def('home status|vault', 'estate.home', 'Your home, vault, bag, equipment and recent incidents', 'query', estate.homeStatus),
+  def('home', 'estate.select', 'Choose an owned home base or open its dashboard', 'mutation', estate.selectHome, {property_id:qty}),
+  def('home security', 'estate.security', 'Check home security, alarm and police detail', 'query', estate.homeStatus),
+  def('home alarm', 'estate.alarm', 'Install a permanent alarm at your selected home', 'mutation', estate.installAlarm),
+  def('home police|home patrol', 'estate.patrol', 'Hire a temporary NPC police detail for your selected home', 'mutation', estate.hirePatrol),
+  def('home go', 'estate.travel', 'Travel to your home district', 'mutation', estate.goHome),
+  def('vault deposit', 'estate.deposit', 'Move wallet cash to the home vault', 'mutation', estate.vaultDeposit, {amount:num}),
+  def('vault withdraw', 'estate.withdraw', 'Take cash from the home vault', 'mutation', estate.vaultWithdraw, {amount:num}),
   def('property collect', 'estate.collect', 'Collect earned rent into your bank', 'mutation', estate.collect),
   def('property sell', 'estate.sell', 'Sell your deed and collect pending rent', 'mutation', estate.sell, {property_id:num}),
   def('hospital', 'hospital.status', 'Check recovery countdown', 'query', hospital),
@@ -98,6 +109,9 @@ export const COMMANDS: Command[] = [
   def('fight', 'crime.fight', 'Attack someone here', 'mutation', crime.fight, { target: str }, { cooldownKey: 'crimeCooldownSeconds' }),
   def('mug', 'crime.mug', 'Rob someone here', 'mutation', crime.mug, { target: str }, { cooldownKey: 'crimeCooldownSeconds' }),
   def('steal', 'crime.steal', 'Shoplift here', 'mutation', crime.steal, {}, { cooldownKey: 'crimeCooldownSeconds' }),
+  def('heist house', 'heist.house', 'Raid a player home in this district', 'mutation', raids.house, {target:str}),
+  def('heist business', 'heist.business', 'Raid a local business', 'mutation', raids.business, {target:str}),
+  def('heist', 'heist.target', 'Raid a player home or local business by name', 'mutation', raids.target, {target:str}),
   def('heist plan', 'heist.plan', 'Plan a bank job', 'mutation', crime.heistPlan),
   def('heist join', 'heist.join', 'Join the bank job', 'mutation', crime.heistJoin),
   def('heist go', 'heist.go', 'Run the bank job', 'mutation', crime.heistGo),
@@ -135,7 +149,7 @@ function parseText(text: string): { command: Command; raw: Record<string, unknow
   const raw: Record<string, unknown> = {};
   // A trailing number fills an optional integer, so names with spaces still work.
   const last = names.at(-1);
-  if (last && hit.command.parameters[last].optional && args.length > 1 && parts.at(-1)?.[1]===undefined && /^\d+$/.test(args.at(-1)!)) {
+  if (last && hit.command.parameters[last].optional && (args.length > 1 || names.length === 1 && args.length === 1) && parts.at(-1)?.[1]===undefined && /^\d+$/.test(args.at(-1)!)) {
     raw[last] = Number(args.pop());
   }
   const required = names.filter((n) => !hit.command.parameters[n].optional);
@@ -202,6 +216,7 @@ export function commandSuggestions(input:Input):string[]{
   const exact=options.filter(o=>o.words.every((w,i)=>tokens[i]===w)).sort((a,b)=>b.words.length-a.words.length)[0];
   const family=options.filter(o=>o.words.length>1&&o.words[0]===tokens[0]);
   // A subcommand typo is more informative than the bare query alias.
+  if(tokens[0]==='heist'&&!tokens[1])return ['?heist <target>','?heist plan','?heist business <target>'];
   if(exact&&(exact.words.length>1||!family.length||!tokens[1]||Object.keys(exact.c.parameters).length))return [usage(exact.c,exact.alias)];
   if(family.length){
     const ordered=tokens[1]?family.sort((a,b)=>distance(tokens[1],a.words[1])-distance(tokens[1],b.words[1])):family;

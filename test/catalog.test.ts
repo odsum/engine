@@ -14,7 +14,12 @@ test('installer blueprint is complete and matches rule fallbacks',()=>{
   const data=JSON.parse(sql.split('$blueprint$')[1]);
   const migration=readFileSync(new URL('../db/015_npc_relationships.sql',import.meta.url),'utf8');
   assert.match(migration,/jsonb_build_object\('npcTalkCooldownSeconds',300\)/);
-  assert.deepEqual({...data.DEFAULTS,npcTalkCooldownSeconds:300},DEFAULTS);
+  const homeMigration=readFileSync(new URL('../db/016_home_market_raids.sql',import.meta.url),'utf8');
+  const defaults=homeMigration.match(/UPDATE worlds SET config=jsonb_build_object\(([\s\S]*?)\)\|\|config/);
+  assert.ok(defaults);
+  const pairs=[...defaults[1].matchAll(/'([a-zA-Z0-9]+)',(\d+)/g)].map(m=>[m[1],Number(m[2])]);
+  const added=Object.fromEntries(pairs);
+  assert.deepEqual({...data.DEFAULTS,npcTalkCooldownSeconds:300,...added},DEFAULTS);
   assert.equal(new Set(data.ITEMS.map(i=>i.shortcut)).size,data.ITEMS.length);
   assert.equal(new Set(data.DISTRICTS.map(d=>d.shortcut)).size,data.DISTRICTS.length);
   for(const j of data.JOBS)assert.ok(data.SKILLS.some(s=>s.key===j.skill));

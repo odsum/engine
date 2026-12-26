@@ -141,3 +141,38 @@ WHERE id = '<world-uuid>';
 The migration preserves an existing setting. Back up and test on a disposable
 database first. Individual affinity deltas and stance thresholds remain
 engine rules, not editable catalogue fields.
+
+
+## Home market, raids and security (migration 016)
+
+The default blueprint and existing worlds receive these keys with existing custom values preserved.
+Adjust a world's config with a normal JSONB merge, for example:
+
+```sql
+UPDATE worlds SET config = config || jsonb_build_object(
+ 'homeAlarmCost', 120,
+ 'homePatrolCost', 100,
+ 'homePatrolSeconds', 1800,
+ 'homeAlarmWinPenaltyPercent', 12,
+ 'homePatrolWinPenaltyPercent', 18,
+ 'homeAlarmCatchBonusPercent', 15,
+ 'homePatrolCatchBonusPercent', 27,
+ 'propertyMarketSwingPercent', 12,
+ 'propertyDownPaymentPercent', 30,
+ 'propertyMortgageFeePercent', 10,
+ 'homeRaidCooldownSeconds', 1800,
+ 'businessRaidCooldownSeconds', 900,
+ 'homeRaidLossCap', 150,
+ 'homeRaidLossPercent', 20,
+ 'homeRaidMinLevel', 2,
+ 'sleepingBurglarySentencePercent', 175,
+ 'businessRaidCashCap', 120
+) WHERE slug='stumblechat';
+```
+
+The alarm and patrol percentages adjust simulated raid chances, not physical security behavior.
+`property_deeds.alarm_installed` and `patrol_until` store purchased protection separately
+per deed. `home_incidents` is a private owner security history. Vault balances use normal
+ledger entries under `vault:<deed UUID>`; never edit balances directly. NPC police details
+are prepaid leases, not changes to the player's job or legal status. Security fees are paid
+to the world security sink account and expire independently of player presence.

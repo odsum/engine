@@ -3,18 +3,19 @@ import { one, all, emit, balance, transfer, wallet, system, type World, type Cha
 
 export const BAIL_FACTORS:Record<string,number>={market:1,downtown:1.2,docks:1.1,industrial:1.15};
 export const districtBail=(base:number,slug:string,percent?:number)=>Math.ceil(base*(percent??Math.round((BAIL_FACTORS[slug]??1)*100))/100);
-export const needsHearing=(caseType:string|null,stars:number,prior:number)=>caseType==='bank_robbery'||caseType==='fight'||(stars>=3&&prior>=1);
+export const needsHearing=(caseType:string|null,stars:number,prior:number)=>['bank_robbery','fight','burglary','aggravated_burglary','business_robbery'].includes(caseType??'')||(stars>=3&&prior>=1);
 export const conviction=(evidence:number,threshold:number)=>evidence>=threshold;
 
 // A recent repeat offence adds a percentage of the underlying sentence.
 // The history follows the character across districts/cities, including bail releases.
-export function sentenceFor(stars:number, seizedKinds:number, priorOffences:number, config:Config) {
+export function sentenceFor(stars:number, seizedKinds:number, priorOffences:number, config:Config, severityPercent=100) {
   const base = Math.max(1, Math.floor(config.jailSecondsPerStar));
   const prior = Math.max(0,Math.floor(priorOffences));
   const steps = Math.min(prior, Math.max(0,Math.floor(config.jailRepeatMaxSteps)));
   const multiplier = 1 + steps * Math.max(0,config.jailRepeatPercent)/100;
   const units = Math.max(1,Math.floor(stars)) + Math.max(0,Math.floor(seizedKinds));
-  const seconds = Math.min(Math.max(base,Math.floor(config.jailMaxSeconds)),Math.ceil(units*base*multiplier));
+  const severity=Math.max(1,Math.min(3,severityPercent/100));
+  const seconds = Math.min(Math.ceil(Math.max(base,Math.floor(config.jailMaxSeconds))*severity),Math.ceil(units*base*multiplier*severity));
   return { seconds, priorOffences:prior, multiplier, bailCost:Math.max(1,Math.ceil(seconds/base))*Math.max(0,Math.floor(config.bailPerStar)) };
 }
 export async function jailStatus(w:World, characterId:string) {
