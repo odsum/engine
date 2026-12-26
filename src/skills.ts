@@ -1,8 +1,8 @@
 // Persistent, game-only skill tracks. These are virtual experience points and game balance.
 import { one, all, type Ctx } from './core.ts';
-export type SkillKey = 'growing'|'street_trade'|'creative'|'communication'|'technology'|'hospitality'|'healthcare'|'logistics'|'service'|'mechanical'|'education'|'policing'|'civic'|'commerce'|'streetwise';
+export type SkillKey = 'growing'|'street_trade'|'creative'|'communication'|'technology'|'hospitality'|'healthcare'|'logistics'|'service'|'mechanical'|'education'|'policing'|'civic'|'commerce'|'streetwise'|'conditioning';
 const thresholds=[0,30,90,180,300];
-const titles:Record<SkillKey,string>={growing:'Growing',street_trade:'Street Trade',creative:'Creative Arts',communication:'Communication',technology:'Technology',hospitality:'Hospitality',healthcare:'Healthcare',logistics:'Logistics',service:'Customer Service',mechanical:'Mechanics',education:'Education',policing:'Policing',civic:'Civic Leadership',commerce:'Business Management',streetwise:'Streetwise'};
+const titles:Record<SkillKey,string>={growing:'Growing',street_trade:'Street Trade',creative:'Creative Arts',communication:'Communication',technology:'Technology',hospitality:'Hospitality',healthcare:'Healthcare',logistics:'Logistics',service:'Customer Service',mechanical:'Mechanics',education:'Education',policing:'Policing',civic:'Civic Leadership',commerce:'Business Management',streetwise:'Streetwise',conditioning:'Conditioning'};
 export function skillProgress(key:SkillKey,xp:number){
   const level=thresholds.filter(n=>xp>=n).length;
   return {key,name:titles[key],xp,level,nextAt:thresholds[level]??null};
@@ -32,4 +32,5 @@ const careerSkills: Record<string,SkillKey> = {
 };
 export const careerSkill = (job:string): SkillKey => careerSkills[job] ?? 'service';
 export const careerBonus = (level:number) => 5*(Math.min(5,Math.max(1,level))-1);
+export const conditioningBonus = (level:number) => Math.floor((Math.min(5,Math.max(1,level))-1)/2);
 export const isSkill = (key:unknown):key is SkillKey => typeof key==='string' && Object.hasOwn(titles,key);

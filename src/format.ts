@@ -25,11 +25,12 @@ const rows = (title: string, list: any[], line: (x: any) => string, empty: strin
   list.length ? [title, ...list.map(line)].join('\n') : empty;
 
 const streetProgress=(d:any)=>d.xp?' · ✨ +'+d.xp+' XP\n'+skillLine(d.skill)+up(d):'';
+const jailLine=(j:any)=>j.courtPhase==='pending'?`⚖️ Court hearing: ${j.hearingSeconds}s · Bail unavailable`:`🔒 Jail: ${j.remainingSeconds}s left · Bail ${j.bailCost}${j.priorOffences?' · Repeat offence':''}`;
 
 const OK: Record<string, (d: any) => string> = {
-  'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
+  'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[academy]] · [[properties]] · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
   'help.full': (d) => `📖 Commands\n${d.commands.join(' · ')}`,
-  'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : ''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}${d.jail?`\n🔒 Jail: ${d.jail.remainingSeconds}s left · Bail ${d.jail.bailCost}${d.jail.priorOffences?' · Repeat offence':''}`:''}`,
+  'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : d.status==='hospitalized'?' (🏥 hospital)':''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}${d.jail?'\n'+jailLine(d.jail):''}${d.hospital?`\n🏥 Hospital: ${d.hospital.remainingSeconds}s left`:''}`,
   'inventory.list': (d) => rows('🎒 Inventory', d.items, (i) => `${withEmoji(itemEmoji(i.key ?? i.name), i.name)} (#${itemCode(i.key??i.name)}) ×${i.quantity}`, '🎒 Your inventory is empty'),
   'city.map': (d) => rows(`🗺️ ${d.city}`, d.districts, (x) => `${x.here ? '📍' : '▫️'} ${withEmoji(districtEmoji(x.slug ?? x.name), x.name)} (${x.slug}) #${districtCode(x.slug)} · [[go]] ${districtCode(x.slug)}: ${withListEmojis(String(x.places).split(', ').filter(Boolean), businessEmoji)}`, ''),
   'city.look': (d) => `📍 ${withEmoji(districtEmoji(d.district), d.district)}\n🏪 ${d.places.length ? withListEmojis(d.places, businessEmoji) : 'nothing'}\n👥 ${d.people.length ? d.people.map((p: any) => `${withEmoji(npcEmoji(p.name), p.name)}${p.title ? ` (${p.title})` : ''}`).join(', ') : 'nobody'}`,
@@ -50,7 +51,7 @@ const OK: Record<string, (d: any) => string> = {
   'bank.balance': (d) => `💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
   'bank.deposit': (d) => `🏦 Deposited ${d.amount}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
   'bank.withdraw': (d) => `🏧 Withdrew ${d.amount}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
-  'gear.list': (d) => `${rows('🗡️ Equipment', d.items, (i) => `${i.equipped ? '✅' : '▫️'} ${withEmoji(itemEmoji(i.name), i.name)} · ${i.condition}%${i.upgrade ? ` · ${i.upgrade}` : ''}`, '🗡️ You own no equipment')}\n🪪 Licence: ${d.licence ? 'yes' : 'no'}`,
+  'gear.list': (d) => `${rows('🗡️ Equipment', d.items, (i) => `${i.equipped ? '✅' : '▫️'} ${withEmoji(itemEmoji(i.name), i.name)} · ${i.condition}%${i.upgrade ? ` · ${i.upgrade}` : ''} · ${i.slot} · #${itemCode(i.key??i.name)}${i.rarity?' · '+i.rarity:''}${i.kit?' · '+i.kit:''}`, '🗡️ You own no equipment')}\n🪪 Licence: ${d.licence ? 'yes' : 'no'}${typeof d.attack==='number'?`\n⚔️ Attack ${d.attack} · 🛡️ Defence ${d.defence}${d.trainingBonus?' · Training +'+d.trainingBonus:''}${d.kits?.length?' · Active kits: '+d.kits.join(', '):''}${d.payBonus?' · +'+d.payBonus+'% gear pay':''}`:''}`,
   'gear.equip': (d) => `✅ Equipped ${withEmoji(itemEmoji(d.item), d.item)}`,
   'gear.unequip': (d) => `▫️ Cleared your ${d.slot} slot`,
   'gear.repair': (d) => `🔧 Repaired ${withEmoji(itemEmoji(d.item), d.item)} for ${d.cost}`,
@@ -59,6 +60,15 @@ const OK: Record<string, (d: any) => string> = {
   'street.prices': (d) => rows('📈 Street prices (yours first)', d.prices, (x) => `${x.district}: ${withEmoji(itemEmoji(x.item), x.item)} 💵 ${x.price} · wants ${x.demand}`, '📈 No market yet'),
   'street.deal': (d) => `🤝 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.total}${d.bonus?' · +'+d.bonus+'% skill bonus':''}${d.skill?'\n'+skillLine(d.skill):''}${up(d)}`,
   'skills.list': (d) => rows('⭐ Career skills',d.skills,skillLine,'No skills'),
+  'training.list': (d) => [`🎓 City Academy · Downtown · ${d.cost} per session · +${d.gain} skill XP`,d.here?'Choose a workshop:':'[[go]] 1 to attend workshops',...d.courses.map((s:any)=>`${skillLine(s)} · ${s.nextAt===null?'Certified':`[[train]] ${s.key}`}`)].join('\n'),
+  'training.train': (d) => `🎓 Workshop complete · +${d.gain} skill XP · ${d.cost} paid\n${skillLine(d.skill)}${d.skill.nextAt===null?' · Certified!':''}`,
+  'estate.list': (d) => [`🏙️ Property portfolio · ${d.rentPerHour}/hour · ${d.pending} ready`,...d.properties.map((p:any)=>`#${p.id} ${p.name} · ${p.districtName} · ${p.owned?`Owned · ${p.rent}/h · ${p.pending} rent ready · [[property]] sell ${p.id}`:`${p.price} bank · Lv ${p.level} · ${p.rent}/h · [[property]] buy ${p.id}`}`),`[[property]] collect · Rent stores ${d.cap} hours maximum`].join('\n'),
+  'estate.buy': (d) => `🏠 Purchased ${d.name} · ${d.cost} from bank · ${d.rent}/hour rent`,
+  'estate.collect': (d) => d.total?`🏠 Rent collected · +${d.total} to bank`:'🏠 No rent ready yet. Check [[properties]].',
+  'estate.sell': (d) => `🏠 Sold ${d.name} · +${d.price} to bank${d.rent?' · '+d.rent+' rent collected':''}`,
+  'hospital.status': (d) => d.stay?`🏥 Hospital: ${d.stay.remainingSeconds}s left · ${d.stay.reason==='shot'?'Gunshot':'Knockout'}${d.stay.treatment_used?' · Treatment already used':' · [[treat]] 21 or [[treat]] 4 once'}`:'🏥 Not hospitalized.',
+  'hospital.treat': (d) => `🏥 Used ${d.item} · ${d.remainingSeconds?d.remainingSeconds+'s recovery left':'Recovered and discharged'}`,
+  'police.court': (d) => d.jail?jailLine(d.jail)+(d.jail.courtPhase==='pending'?' · Hearing is automatic':' · [[bail]] to leave early'):['⚖️ No active jail or court record.',...(d.rates?['Bail per '+d.block+'s of sentence:',...d.rates.map((r:any)=>r.slug+': '+r.rate)]:[])].join('\n'),
   'grow.list': (d) => [`🌱 Grow plots ${d.plots.length}/${d.capacity} · ${skillLine(d.skill)}`,...(d.enabled?[]:['Production disabled']),...d.plots.map((p:any)=>`#${p.code} ${p.wait?'⏳ '+p.wait+'s':'✅ Ready'} · ${p.city} / ${p.district} · ${p.yield_units}× Kush${p.here?' · here':''}`),...(d.enabled&&!d.plots.length?['At the dealer shop: [[grow]] start 1']:[]), d.enabled?'[[harvest]] <plot> · [[grow]] abandon <plot>':'[[grow]] abandon <plot>'].join('\n'),
   'grow.start': (d) => `🌱 Started ${d.plots.map((id:number)=>'#'+id).join(', ')} · seeds cost ${d.cost} · Ready in ${d.seconds}s. [[harvest]] ${d.plots[0]}`,
   'grow.plant': (d) => `🌱 Started ${d.quantity} plot(s): ${d.plots.map((id:number)=>'#'+id).join(', ')} · Ready in ${d.seconds}s · ${d.used}/${d.capacity} slots. [[grow]]`,
@@ -81,7 +91,7 @@ const OK: Record<string, (d: any) => string> = {
   'hustle.quick': (d) => `🎉 Gig #${d.code} complete · 💵 +${d.net} net (${d.cost} supply cost) · ✨ +${d.xp} XP${d.skill?'\n'+skillLine(d.skill):''}${up(d)}`,
   'hustle.accept': (d) => `✅ Hustle #${d.code} accepted · ⏳ ${d.minutes} min`,
   'hustle.complete': (d) => `🎉 Hustle #${d.code} complete\n💵 +${d.reward} · ✨ +${d.xp} XP${d.skill?'\n'+skillLine(d.skill):''}${up(d)}`,
-  'crime.fight': (d) => d.won ? `🥊 You beat ${d.target} (-${d.damage} ❤️)${streetProgress(d)}` : `🤕 ${d.target} won. You lost ${d.damage} ❤️`,
+  'crime.fight': (d) => (d.won ? `🥊 You beat ${d.target} (-${d.damage} ❤️)${streetProgress(d)}` : `🤕 ${d.target} won. You lost ${d.damage} ❤️`)+(d.hospital?` · 🏥 ${d.hospital.name} hospitalized (${d.hospital.seconds}s)`:''),
   'crime.mug': (d) => d.won ? `🔪 You got ${withEmoji(itemEmoji(d.loot), d.loot)} from ${d.target}${streetProgress(d)}` : `🏃 ${d.target} got away`,
   'crime.steal': (d) => d.won ? `🤏 You pocketed ${withEmoji(itemEmoji(d.item), d.item)} from ${d.shop}${streetProgress(d)}` : `👀 Caught trying to take ${withEmoji(itemEmoji(d.item), d.item)}!`,
   'heist.plan': (d) => `🤫 Job planned at ${d.bank}. Others: [[heist]] join, then you: [[heist]] go`,
@@ -91,7 +101,7 @@ const OK: Record<string, (d: any) => string> = {
   'police.cases': (d) => rows('🗂️ Open cases', d.cases, (k) => `#${k.code} ${k.type} · ${k.suspect} · 🔎 ${k.suspicion}% · ${k.lastSeen} · [[patrol]] ${k.code}`, '🗂️ No open cases'),
   'police.investigate': (d) => `🔎 Case #${d.code}: ${d.suspect} is at ${d.suspicion}%${d.canArrest ? ' · 🚔 you can [[arrest]]' : ''}`,
   'police.patrol': (d) => d.arrested?`🚔 Arrested ${d.suspect} · bounty ${d.bounty} · ${d.district}${up(d)}`:`🔎 Case #${d.code}: ${d.suspicion}% · [[patrol]] ${d.code} again after cooldown`,
-  'police.arrest': (d) => `🚔 Arrested ${d.suspect} · ${d.seconds}s jail · bounty ${d.bounty}${up(d)}`,
+  'police.arrest': (d) => `🚔 Arrested ${d.suspect} · ${d.hearing?'court hearing in '+d.hearingSeconds+'s':d.seconds+'s jail'} · bounty ${d.bounty}${up(d)}`,
   'crew.create': (d) => `🏴 Crew ${d.name} founded`,
   'crew.invite': (d) => `✉️ Invited ${d.player} to ${d.crew}. [[crew]] join ${d.crew}`,
   'crew.join': (d) => `🤝 Welcome to ${d.name}`,
@@ -134,6 +144,9 @@ const ERRORS: Record<string, string> = {
   TOO_GROGGY: '😵 Too groggy for that right now', HAS_CONTRABAND: '🚫 Get rid of illegal goods first',
   USE_DEAL: '🕶️ Dealers earn with [[deal]] or [[grow]]', NO_GROUNDS: '⚖️ No grounds to search them',
   PLAYER_NOT_FOUND: '🔍 No such player', NO_INVITE: '✉️ No invite from that crew', INTERNAL_ERROR: '🛠️ Something went wrong',
+  NO_ACADEMY_HERE:'🎓 Workshops are downtown. [[go]] 1', UNKNOWN_COURSE:'🎓 Unknown workshop. [[academy]]',SKILL_MASTERED:'🎓 Already certified in this skill',
+  UNKNOWN_PROPERTY:'🏠 Unknown property. [[properties]]',PROPERTY_OWNED:'🏠 You already own a unit of this type in this city',PROPERTY_NOT_OWNED:'🏠 You do not own that property here',
+  NOT_IN_HOSPITAL:'🏥 You are not hospitalized',TREATMENT_USED:'🏥 Treatment already used during this stay',NOT_MEDICAL_ITEM:'🏥 Use Clinic Dressing (#21) or Trauma Kit (#4)',
 };
 
 export function toText(r: Result, prefix = WIRE_PREFIX): string {
@@ -142,6 +155,8 @@ export function toText(r: Result, prefix = WIRE_PREFIX): string {
     const {boss,district,slug}=r.error.details;
     return renderCommandText(`📍 Meet ${boss} in ${district}. [[go]] ${slug} then try your gig again.`,prefix);
   }
+  if(r.error.code==='AWAITING_COURT'||r.error.code==='IN_JAIL'&&r.error.details.courtPhase==='pending')return renderCommandText(`⚖️ Awaiting court · ${r.error.details.hearingSeconds??r.error.details.remainingSeconds}s until hearing · Bail unavailable. [[court]]`,prefix);
+  if(r.error.code==='IN_HOSPITAL')return renderCommandText(`🏥 Recovering in hospital · ${r.error.details.remainingSeconds}s left. [[hospital]]`,prefix);
   if(r.error.code==='IN_JAIL'&&typeof r.error.details.remainingSeconds==='number')return renderCommandText(`🔒 You are in jail · ${r.error.details.remainingSeconds}s left · Bail ${r.error.details.bailCost}. [[bail]] or wait`,prefix);
   const wait = r.error.details.retryAfterSeconds;
   return renderCommandText(ERRORS[r.error.code] ?? ERRORS.INTERNAL_ERROR,prefix) + (wait ? ` (${wait}s)` : '');

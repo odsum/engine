@@ -258,7 +258,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       const full=/\sfull$/i.test(text);
       const commands=full?COMMANDS.map(c=>wireCommand(c.aliases[0]) + Object.entries(c.parameters).map(([name,r]) =>
         r.optional ? ' ['+name+']' : ' <'+name+'>').join('')):
-        ['join <gamename>','map','go <district>','hustle','gig <id>','jobs','apply <job>','work','me','bank','gear','help full'].map(wireCommand);
+        ['join <gamename>','map','go <district>','hustle','gig <id>','jobs','apply <job>','work','me','bank','gear','academy','properties','hospital','court','help full'].map(wireCommand);
       return {reply:{text:['📖 Commands',...commands].join('\n'),private:true,action:'help.get',ok:true}};
     }
     // Reserve bot-created usernames so an unauthenticated /players claim cannot take them.

@@ -231,6 +231,7 @@ const reset = async () => {
   await q(`UPDATE police_cases SET status='closed'`); await q('DELETE FROM wanted_status');
   await q(`UPDATE characters SET status='active', health=100 WHERE world_id=$1`, [world]);
   await q(`UPDATE jail_records SET status='released'`);
+  await q(`UPDATE hospital_stays SET discharged_at=now() WHERE discharged_at IS NULL`);
 };
 const held = async (n: string, key: string) => (await q(`SELECT COALESCE(SUM(s.quantity),0)::int AS n FROM inventory_stacks s
   JOIN items i ON i.id=s.item_id WHERE s.character_id=$1 AND i.item_key=$2`, [await idOf(n), key]))[0].n;
@@ -516,4 +517,81 @@ test('real jail history escalates, expires, preserves bail price, releases once,
   assert.equal((await q('SELECT status FROM characters WHERE id=$1',[id]))[0].status,'active');
   await pool.query(readFileSync(new URL('../db/010_repeat_sentences.sql',import.meta.url),'utf8'));
   assert.equal((await q(`SELECT count(*)::int n FROM jail_records WHERE character_id=$1 AND bail_minor IS NULL`,[id]))[0].n,0);
+});
+
+test('academy and property portfolio use existing XP and transactional bank ledger',async()=>{
+  await reset();
+  await ok('student','?join Student',/Welcome/);
+  await fund('Student',2000);await set('Student','level',3);
+  await ok('student','?train creative',/downtown/);
+  await ok('student','?go 1',/Downtown/);
+  const before=await money('Student');
+  await ok('student','?train creative',/\+15 skill XP/);
+  assert.equal(await money('Student'),before-25);
+  await ok('student','?train creative',/wait/i);
+  const id=await idOf('Student');
+  assert.equal((await q("SELECT xp FROM character_skills WHERE character_id=$1 AND skill_key='creative'",[id]))[0].xp,15);
+  await ok('student','?deposit 1000',/1000/);
+  await ok('student','?property buy 1',/Purchased Market Loft/);
+  await ok('student','?property buy 1',/already own/i);
+  await q("UPDATE property_deeds SET rent_cursor=now()-interval '8 hours 30 minutes' WHERE character_id=$1",[id]);
+  const request=uuid();
+  const collected=await say('student','?property collect',win,request);
+  assert.match(collected,/\+144 to bank/);
+  assert.equal(await say('student','?property collect',win,request),collected);
+  await ok('student','?property collect',/No rent ready/);
+  await ok('student','?property sell 1',/Sold Market Loft · \+487/);
+  assert.equal((await q('SELECT count(*)::int n FROM property_deeds WHERE character_id=$1',[id]))[0].n,0);
+});
+
+test('hospital treatment is single-use, prevents movement and restores health at discharge',async()=>{
+  await reset();await ok('patient','?join Patient',/Welcome/);
+  await ok('patient','?buy 21',/Bought/);await ok('patient','?buy 21',/Bought/);
+  const id=await idOf('Patient');
+  const {admit}=await import('../src/hospital.ts');
+  const {transaction}=await import('../src/db.ts');
+  const {lockWorld}=await import('../src/engine.ts');
+  const {DEFAULTS}=await import('../src/config.ts');
+  await set('Patient','health',12);
+  await transaction(pool,async db=>{
+    await lockWorld(db,world);const c=(await db.query('SELECT * FROM characters WHERE id=$1',[id])).rows[0];
+    await admit({db,config:DEFAULTS,rng:win,requestId:uuid()},c,'knockout');
+  });
+  await ok('patient','?go 1',/Recovering in hospital/);
+  await ok('patient','?treat 21',/recovery left/);
+  await ok('patient','?treat 21',/already used/);
+  assert.equal(await held('Patient','clinic-wrap'),1);
+  await q("UPDATE hospital_stays SET admitted_at=now()-interval '2 minutes',release_at=now()-interval '1 second' WHERE character_id=$1 AND discharged_at IS NULL",[id]);
+  await ok('patient','?me',/❤️ 100/);
+  assert.equal((await q('SELECT status FROM characters WHERE id=$1',[id]))[0].status,'active');
+});
+
+test('serious cases defer fine and bail to hearing, weak evidence dismisses without fine',async()=>{
+  await reset();await ok('defendant','?join Defendant',/Welcome/);await fund('Defendant',3000);
+  const id=await idOf('Defendant');
+  const {jail,recordCrime}=await import('../src/handlers/crime.ts');
+  const {transaction}=await import('../src/db.ts');
+  const {lockWorld}=await import('../src/engine.ts');
+  const {DEFAULTS}=await import('../src/config.ts');
+  const book=async(score:number)=>transaction(pool,async db=>{
+    await lockWorld(db,world);
+    const c=(await db.query('SELECT * FROM characters WHERE id=$1',[id])).rows[0],w={db,config:DEFAULTS,rng:win,requestId:uuid()};
+    const crime=await recordCrime(w,c,'fight','success',8,true);
+    const k=(await db.query('SELECT id FROM police_cases WHERE crime_record_id=$1',[crime])).rows[0];
+    await db.query('UPDATE police_case_suspects SET suspicion_score=$2 WHERE case_id=$1',[k.id,score]);
+    return jail(w,c,k.id,null,'npc_patrol');
+  });
+  const hearing=()=>q("UPDATE jail_records SET hearing_at=now()-interval '1 second' WHERE character_id=$1 AND status='incarcerated'",[id]);
+  const before=await money('Defendant');
+  assert.equal((await book(50)).hearing,true);
+  await ok('defendant','?bail',/Awaiting court/);
+  assert.equal(await money('Defendant'),before);
+  await hearing();await ok('defendant','?court',/No active jail/);
+  assert.equal(await money('Defendant'),before);
+  assert.equal((await q("SELECT count(*)::int n FROM arrests WHERE character_id=$1 AND status='dismissed'",[id]))[0].n,1);
+  assert.equal((await book(90)).priorOffences,0);
+  await hearing();await ok('defendant','?court',/Bail 150/);
+  assert.equal(await money('Defendant'),before-50);
+  await ok('defendant','?bail',/bail/i);
+  assert.equal(await money('Defendant'),before-200);
 });

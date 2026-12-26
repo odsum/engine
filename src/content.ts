@@ -8,6 +8,14 @@ export const DISTRICTS = [
   { shortcut: 4, slug: 'industrial', name: 'The Foundry', emoji: '🧪', security: 35 },
 ];
 
+// Each deed represents an individual unit in a district, not ownership of the entire building.
+export const PROPERTIES = [
+  {id:1,key:'market-loft',name:'Market Loft',district:'market',price:650,rent:24,level:2},
+  {id:2,key:'dock-lockup',name:'Harbour Storage Unit',district:'docks',price:950,rent:36,level:2},
+  {id:3,key:'downtown-suite',name:'Civic Office Suite',district:'downtown',price:1600,rent:60,level:3},
+  {id:4,key:'foundry-workshop',name:'Foundry Workshop Unit',district:'industrial',price:2300,rent:85,level:4},
+];
+
 export const ITEMS = [
   { shortcut: 1, key: 'coffee', name: 'Double Espresso', emoji: '☕', price: 10, meta: {} },
   { shortcut: 2, key: 'parts', name: 'Stolen Car Parts', emoji: '🚗', price: 30, meta: {} },
@@ -29,17 +37,24 @@ export const ITEMS = [
   { shortcut: 17, key: 'meth', name: 'Blue Sky Meth', emoji: '🧪', price: 220, meta: { substance: true, illegal: true } },
   { shortcut: 18, key: 'lockpick', name: 'Lockpick Set', emoji: '🗝️', price: 60, meta: {} },
   { shortcut: 19, key: 'burner', name: 'Burner Phone', emoji: '📱', price: 45, meta: { heatDrop: 18 } },
+  // Original neighbourhood inventory. Keep these IDs stable across releases.
+  { shortcut: 20, key: 'deli-wrap', name: 'Corner Deli Wrap', emoji: '🥪', price: 12, meta: { heal: 12, rarity: 'everyday' } },
+  { shortcut: 21, key: 'clinic-wrap', name: 'Clinic Dressing', emoji: '🩹', price: 25, meta: { heal: 30, rarity: 'everyday' } },
+  { shortcut: 22, key: 'blockguard-coat', name: 'Blockguard Coat', emoji: '🧥', price: 280, meta: { slot: 'armour', defence: 4, level: 3, rarity: 'specialist', kit: 'blockguard' } },
+  { shortcut: 23, key: 'blockguard-wraps', name: 'Blockguard Wrist Wraps', emoji: '🥊', price: 95, meta: { slot: 'accessory', attack: 1, level: 2, rarity: 'specialist', kit: 'blockguard' } },
+  { shortcut: 24, key: 'shiftline-bag', name: 'Shiftline Messenger Bag', emoji: '🎒', price: 100, meta: { slot: 'utility', level: 1, rarity: 'everyday', kit: 'shiftline' } },
+  { shortcut: 25, key: 'shiftline-boots', name: 'Shiftline Work Boots', emoji: '🥾', price: 120, meta: { slot: 'accessory', defence: 1, level: 1, rarity: 'everyday', kit: 'shiftline' } },
 ];
 
 export const BUSINESSES = [
   { key: 'bank', name: 'First Vale Bank', emoji: '🏦', district: 'downtown', sells: [] },
   { key: 'diner', name: "Satriale's Diner", emoji: '🍝', district: 'downtown', sells: [] },
-  { key: 'grocery', name: "Sal's Bodega", emoji: '🛒', district: 'market', sells: ['coffee', 'medkit', 'bluecaps'] },
-  { key: 'hardware', name: 'Ironworks Supply', emoji: '🔧', district: 'industrial', sells: ['parts', 'bat', 'jacket'] },
+  { key: 'grocery', name: "Sal's Bodega", emoji: '🛒', district: 'market', sells: ['coffee', 'medkit', 'bluecaps', 'deli-wrap', 'clinic-wrap'] },
+  { key: 'hardware', name: 'Ironworks Supply', emoji: '🔧', district: 'industrial', sells: ['parts', 'bat', 'jacket', 'shiftline-boots', 'shiftline-bag'] },
   { key: 'garage', name: "Vince's Chop Shop", emoji: '🏎️', district: 'docks', sells: [] },
   { key: 'pawn', name: 'Diamond Pawn', emoji: '💎', district: 'docks', sells: ['package', 'lockpick', 'knife', 'burner'] },
   { key: 'backroom', name: 'The Velvet Room', emoji: '🕶️', district: 'industrial', sells: ['seeds', 'greenleaf', 'neon', 'halo', 'meth'] },
-  { key: 'armory', name: 'Continental Armory', emoji: '🎯', district: 'docks', sells: ['pistol', 'shotgun', 'vest'] },
+  { key: 'armory', name: 'Continental Armory', emoji: '🎯', district: 'docks', sells: ['pistol', 'shotgun', 'vest', 'blockguard-coat', 'blockguard-wraps'] },
 ];
 
 export const JOBS = [

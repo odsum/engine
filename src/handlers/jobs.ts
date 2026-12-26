@@ -1,6 +1,6 @@
 import { GameError } from '../errors.ts';
 import { one, all, audit, emit, between, transfer, system, wallet, grantXp, type Ctx, type Params } from '../core.ts';
-import { effect, holdsContraband } from '../gear.ts';
+import { effect, holdsContraband, gear, wearShiftKit } from '../gear.ts';
 import { careerSkill, careerBonus, getSkill, learn } from '../skills.ts';
 
 export async function jobs(ctx: Ctx) {
@@ -70,13 +70,15 @@ export async function work(ctx: Ctx) {
   const e = await effect(ctx, c.id);
   if (e?.item_key === 'halo' && !e.boosting && e.blocked) throw new GameError('TOO_GROGGY');
   const key=careerSkill(job.job_key), prior=await getSkill(ctx,key);
-  const bonus=careerBonus(prior.level);
+  const kitBonus=(await gear(ctx,c.id)).payBonus;
+  const bonus=careerBonus(prior.level)+kitBonus;
   const pay = Math.floor((job.pay + between(ctx.rng, 0, Math.floor(job.pay / 4))) * (100+bonus)/100);
   const skill=await learn(ctx,key,ctx.config.careerSkillXp);
   const tasks=shiftTasks[job.job_key]??['Finished a shift'];
   const task=tasks[between(ctx.rng,0,tasks.length-1)];
   await transfer(ctx, c.world_id, 'salary', system('payroll'), wallet(c.id), pay);
+  if(kitBonus)await wearShiftKit(ctx,c.id);
   const xp = await grantXp(ctx, c.id, 20);
   await emit(ctx, c, 'job.completed', `💼 Shift done as ${job.title}: +${pay}`);
-  return { title: job.title, task, pay, xp: 20, skill, bonus, ...xp };
+  return { title: job.title, task, pay, xp: 20, skill, bonus, kitBonus, ...xp };
 }

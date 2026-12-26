@@ -1,4 +1,5 @@
-import { sentenceFor, jailStatus } from '../sentencing.ts';
+import { sentenceFor, jailStatus, districtBail, needsHearing } from '../sentencing.ts';
+import { admit, injuryReason } from '../hospital.ts';
 import { renderCommandText } from '../command-text.ts';
 // Fights, theft, police work and bank heists.
 import { GameError } from '../errors.ts';
@@ -54,14 +55,17 @@ export async function fight(ctx: Ctx, p: Params) {
   const won = mine >= theirs;
   const [hit, taken] = won ? [me, them] : [them, me];
   const damage = Math.max(5, between(ctx.rng, 15, 30) + Math.floor(hit.attack / 2) - Math.floor(taken.defence / 2));
-  await ctx.db.query('UPDATE characters SET health=GREATEST(health-$2,1) WHERE id=$1', [won ? t.id : c.id, damage]);
+  const injured=won?t:c;
+  const hp=await one(ctx.db,'UPDATE characters SET health=GREATEST(health-$2,1) WHERE id=$1 RETURNING health', [injured.id, damage]);
+  const reason=injuryReason(hp.health,hit.firearm,ctx.config.hospitalKnockoutHealth);
+  const hospital=reason?await admit(ctx,injured,reason):null;
   await wear(ctx, c.id);
   await wear(ctx, t.id);
   // Gunfire is always noticed.
   await recordCrime(ctx, c, 'fight', won ? 'success' : 'failed', me.firearm ? 23 : 8, me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
   const xp = await streetReward(ctx,won&&t.is_npc);
   await emit(ctx, c, 'crime.fight', `🥊 ${c.name} attacked ${t.name} and ${won ? 'won' : 'lost'}`, 'public');
-  return { target: t.name, won, damage, weapons: me.items, ...xp };
+  return { target: t.name, won, damage, weapons: me.items, hospital, ...xp };
 }
 
 export async function mug(ctx: Ctx, p: Params) {
@@ -161,21 +165,28 @@ export async function jail(w: World, suspect: Character, caseId: string | null, 
   const seized = await confiscate(w, suspect.id, true);
   await w.db.query(`UPDATE licences SET status='revoked', revoked_at=now() WHERE character_id=$1 AND status='active'`, [suspect.id]);
   const sentence = sentenceFor(level,seized.length,Number(history.n),w.config);
-  const {seconds,bailCost,priorOffences}=sentence;
+  const {seconds,priorOffences}=sentence;
+  const district=await one(w.db,'SELECT slug FROM districts WHERE id=$1',[suspect.district_id]);
+  const bailCost=districtBail(sentence.bailCost,district?.slug??'market');
+  const evidence=caseId?await one(w.db,`SELECT k.case_type,s.suspicion_score FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id WHERE k.id=$1 AND s.character_id=$2`,[caseId,suspect.id]):null;
+  const caseType=reason==='heist_caught'?'bank_robbery':evidence?.case_type??null;
+  const hearing=needsHearing(caseType,level,priorOffences);
+  const hearingSeconds=hearing?Math.max(1,Math.floor(w.config.trialHearingSeconds)):0;
+  const evidenceScore=reason==='heist_caught'?100:Math.min(100,Math.max(0,Number(evidence?.suspicion_score??100)));
   const cash = await balance(w, suspect.world_id, wallet(suspect.id));
   const fine = Math.min(cash, level * w.config.finePerStar);
   const arrest = await one(w.db,
     `INSERT INTO arrests(case_id, character_id, officer_id, reason_code) VALUES ($1,$2,$3,$4) RETURNING id`,
     [caseId, suspect.id, officerId, reason]);
-  await w.db.query(`INSERT INTO jail_records(arrest_id, character_id, sentence_seconds, release_at, bail_minor, prior_offences)
-    VALUES ($1,$2,$3::int,now()+make_interval(secs => $3::int),$4,$5)`, [arrest.id, suspect.id, seconds,bailCost,priorOffences]);
+  await w.db.query(`INSERT INTO jail_records(arrest_id, character_id, sentence_seconds, release_at, bail_minor, prior_offences,court_phase,hearing_at,evidence_score,deferred_fine_minor)
+    VALUES ($1,$2,$3::int,now()+make_interval(secs => GREATEST($3::int,$7::int)),$4,$5,$6::text,CASE WHEN $7::int>0 THEN now()+make_interval(secs=>$7::int) END,$8,$9)`, [arrest.id, suspect.id, seconds,bailCost,priorOffences,hearing?'pending':'summary',hearingSeconds,evidenceScore,hearing?fine:0]);
   await w.db.query(`UPDATE wanted_status SET heat_score=0, wanted_stars=0, updated_at=now() WHERE character_id=$1`, [suspect.id]);
   await w.db.query(`UPDATE police_cases SET status='closed', closed_at=now() WHERE status IN ('open','active')
     AND id IN (SELECT case_id FROM police_case_suspects WHERE character_id=$1)`, [suspect.id]);
-  await transfer(w, suspect.world_id, 'police.fine', wallet(suspect.id), system('fines'), fine);
-  await emit(w, suspect, 'police.arrest.completed', `🚔 ${suspect.name} was arrested${officerName?' by '+officerName:''}: ${seconds}s in jail`, 'public');
-  await emit(w,suspect,'police.arrest.details',`🚔 Fined ${fine}${seized.length ? `, lost ${seized.join(', ')}` : ''} · ${seconds}s sentence · Bail ${bailCost}${priorOffences ? ' · Repeat offence (+'+Math.round((sentence.multiplier-1)*100)+'%)':''}`);
-  return { suspect: suspect.name, seconds, fine, priorOffences, bailCost };
+  if(!hearing)await transfer(w, suspect.world_id, 'police.fine', wallet(suspect.id), system('fines'), fine);
+  await emit(w, suspect, 'police.arrest.completed', `🚔 ${suspect.name} was arrested${officerName?' by '+officerName:''}: ${hearing?'awaiting court':seconds+'s in jail'}`, 'public');
+  await emit(w,suspect,'police.arrest.details',`🚔 ${hearing?'Court hearing in '+hearingSeconds+'s; bail held':'Fined '+fine+' · '+seconds+'s sentence · Bail '+bailCost}${seized.length ? ` · Seized ${seized.join(', ')}` : ''}${priorOffences ? ' · Repeat offence (+'+Math.round((sentence.multiplier-1)*100)+'%)':''}`);
+  return { suspect: suspect.name, seconds, fine:hearing?0:fine, priorOffences, bailCost,hearing,hearingSeconds };
 }
 
 export async function arrest(ctx: Ctx, p: Params) {
@@ -200,6 +211,7 @@ export async function bail(ctx: Ctx) {
   if (c.status !== 'jailed') throw new GameError('NOT_JAILED');
   const record = await jailStatus(ctx,c.id);
   if (!record) throw new GameError('NOT_JAILED');
+  if(!record.bailAllowed)throw new GameError('AWAITING_COURT',{remainingSeconds:record.hearingSeconds});
   const cost = record.remainingSeconds===0 ? 0 : record.bailCost;
   const account = { kind: 'bank' as const, key: c.id };
   const source = (await balance(ctx, c.world_id, account)) >= cost ? account : wallet(c.id);
@@ -304,7 +316,7 @@ export async function heistGo(ctx: Ctx) {
         [m.id, Math.max(0, between(ctx.rng, 15, 35) - kit.get(m.id)!.defence * 3)]);
     }
     await recordCrime(ctx, m, 'bank_robbery', outcome, armed ? 65 : 50, status === 'under_investigation' || ctx.rng() < ctx.config.witnessChance);
-    if (status === 'arrested') await jail(ctx, m, null, null, 'caught_in_act');
+    if (status === 'arrested') await jail(ctx, m, null, null, 'heist_caught');
     else if (total) {await grantXp(ctx, m.id, 80, 3);await learn({...ctx,character:m},'streetwise',25);}
   }
   await ctx.db.query('UPDATE bank_robberies SET status=$2, reward_total_minor=$3, completed_at=now(), metadata=$4 WHERE id=$1',

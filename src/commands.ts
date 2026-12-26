@@ -11,6 +11,10 @@ import * as street from './handlers/street.ts';
 import * as growing from './handlers/growing.ts';
 import { talk, news } from './handlers/social.ts';
 import { skills } from './skills.ts';
+import * as training from './handlers/training.ts';
+import * as estate from './handlers/estate.ts';
+import { status as hospital, treat } from './hospital.ts';
+import { court } from './sentencing.ts';
 import type { Ctx, Params } from './core.ts';
 import type { Config } from './config.ts';
 import { GameError } from './errors.ts';
@@ -28,7 +32,7 @@ const num: Rule = { type: 'integer' }, str: Rule = { type: 'string' }, qty: Rule
 function def(usage: string, name: string, description: string, type: 'query' | 'mutation', handler: Command['handler'],
   parameters: Record<string, Rule> = {}, extra: Partial<Command> = {}): Command {
   return { name, aliases: usage.split('|'), category: name.split('.')[0], description, type, handler, parameters,
-    allowedStates: type === 'query' ? ['active', 'jailed'] : ['active'], ...extra };
+    allowedStates: type === 'query' ? ['active', 'jailed','hospitalized'] : ['active'], ...extra };
 }
 
 export const COMMANDS: Command[] = [
@@ -66,6 +70,15 @@ export const COMMANDS: Command[] = [
   def('prices', 'street.prices', 'Street prices', 'query', street.prices),
   def('deal', 'street.deal', 'Sell on the street (dealers)', 'mutation', street.deal, { item: str, quantity: qty }),
   def('skills', 'skills.list', 'Your skill levels', 'query', skills),
+  def('academy', 'training.list', 'Community workshops downtown', 'query', training.academy),
+  def('train', 'training.train', 'Build a skill at a downtown workshop', 'mutation', training.train, { skill: str }, { cooldownKey: 'trainingCooldownSeconds' }),
+  def('properties|property|estate', 'estate.list', 'Your property portfolio', 'query', estate.list),
+  def('property buy', 'estate.buy', 'Purchase a local property unit using your bank balance', 'mutation', estate.buy, {property_id:num}),
+  def('property collect', 'estate.collect', 'Collect earned rent into your bank', 'mutation', estate.collect),
+  def('property sell', 'estate.sell', 'Sell your deed and collect pending rent', 'mutation', estate.sell, {property_id:num}),
+  def('hospital', 'hospital.status', 'Check recovery countdown', 'query', hospital),
+  def('hospital treat|treat', 'hospital.treat', 'Use a medical item to shorten recovery once', 'mutation', treat, {item:str},{allowedStates:['active','hospitalized']}),
+  def('court', 'police.court', 'Check jail or court hearing status', 'query', court),
   def('grow|grow status', 'grow.list', 'Your virtual grow plots', 'query', growing.list),
   def('grow start', 'grow.start', 'Buy missing game seeds and plant', 'mutation', growing.start, { quantity: num }),
   def('plant|grow plant', 'grow.plant', 'Start game grow plots', 'mutation', growing.plant, { quantity: num }),

@@ -1,4 +1,5 @@
 import { jailStatus } from '../sentencing.ts';
+import { hospitalStatus } from '../hospital.ts';
 // Profile, travel, shops, bank.
 import { requiredXp } from '../config.ts';
 import { GameError } from '../errors.ts';
@@ -16,6 +17,7 @@ export async function profile(ctx: Ctx) {
     reputation: c.reputation, health: c.health, status: c.status, wanted: await stars(ctx, c.id),
     job: job?.title ?? null, crew: crew?.name ?? null,
     ...(c.status==='jailed'?{jail:await jailStatus(ctx,c.id)}:{}),
+    ...(c.status==='hospitalized'?{hospital:await hospitalStatus(ctx,c.id)}:{}),
     wallet: await balance(ctx, w, wallet(c.id)), bank: await balance(ctx, w, bank(c.id)),
   };
 }

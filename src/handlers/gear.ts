@@ -1,6 +1,6 @@
 import { GameError } from '../errors.ts';
 import { one, all, audit, stars, transfer, wallet, system, type Ctx, type Params } from '../core.ts';
-import { UPGRADES, findItem, licensed } from '../gear.ts';
+import { UPGRADES, findItem, licensed, gear as stats } from '../gear.ts';
 
 const owned = async (ctx: Ctx, name: string) => {
   const item = await findItem(ctx, ctx.character.world_id, name);
@@ -12,11 +12,12 @@ const owned = async (ctx: Ctx, name: string) => {
 
 export async function list(ctx: Ctx) {
   const items = await all(ctx.db,
-    `SELECT i.name, i.metadata->>'slot' AS slot, s.condition_percent AS condition, s.metadata->>'upgrade' AS upgrade,
+    `SELECT i.item_key AS key,i.name, i.metadata->>'slot' AS slot, i.metadata->>'rarity' AS rarity,i.metadata->>'kit' AS kit,s.condition_percent AS condition, s.metadata->>'upgrade' AS upgrade,
        q.item_id IS NOT NULL AS equipped FROM inventory_stacks s JOIN items i ON i.id=s.item_id
      LEFT JOIN equipment_slots q ON q.character_id=s.character_id AND q.item_id=s.item_id
      WHERE s.character_id=$1 AND i.metadata ? 'slot' ORDER BY i.name`, [ctx.character.id]);
-  return { items, licence: await licensed(ctx, ctx.character.id) };
+  const {attack,defence,kits,payBonus,trainingBonus}=await stats(ctx,ctx.character.id);
+  return { items, licence: await licensed(ctx, ctx.character.id),attack,defence,kits,payBonus,trainingBonus };
 }
 
 export async function equip(ctx: Ctx, p: Params) {

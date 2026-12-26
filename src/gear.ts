@@ -1,6 +1,7 @@
 // Shared rules for equipment, substances and contraband.
 import { GameError } from './errors.ts';
 import { one, all, emit, type World, type Character } from './core.ts';
+import { conditioningBonus, skillProgress } from './skills.ts';
 
 export const UPGRADES: Record<string, { slot?: string; cost: number }> = {
   grip: { slot: 'weapon', cost: 100 },     // +1 attack
@@ -34,20 +35,30 @@ export const effect = (w: World, characterId: string) => one(w.db,
   `SELECT item_key, ends_at>clock_timestamp() AS boosting, blocked_until>clock_timestamp() AS blocked
    FROM active_effects WHERE character_id=$1`, [characterId]);
 
-export type Gear = { attack: number; defence: number; firearm: boolean; items: string[] };
+export const KITS = { blockguard:{name:'Blockguard',attack:0,defence:2,pay:0,slots:['armour','accessory']}, shiftline:{name:'Shiftline',attack:0,defence:0,pay:5,slots:['utility','accessory']} } as const;
+// A complete kit needs both distinct, non-broken, equipped slots. No stacking duplicates.
+export function kitBonuses(rows:{m:Record<string,any>}[]){
+  const active=Object.entries(KITS).filter(([key,kit])=>kit.slots.every(slot=>rows.some(r=>r.m.kit===key&&r.m.slot===slot)));
+  return {kits:active.map(([,kit])=>kit.name),attack:active.reduce((n,[,kit])=>n+kit.attack,0),defence:active.reduce((n,[,kit])=>n+kit.defence,0),pay:active.reduce((n,[,kit])=>n+kit.pay,0)};
+}
+export type Gear = { attack: number; defence: number; firearm: boolean; items: string[]; kits:string[]; payBonus:number; trainingBonus:number };
 
 export async function gear(w: World, characterId: string): Promise<Gear> {
   const rows = await all(w.db,
     `SELECT i.name, i.metadata AS m, s.metadata->>'upgrade' AS upgrade FROM equipment_slots q
      JOIN inventory_stacks s ON s.character_id=q.character_id AND s.item_id=q.item_id
      JOIN items i ON i.id=q.item_id WHERE q.character_id=$1 AND s.condition_percent>0`, [characterId]);
-  const g: Gear = { attack: 0, defence: 0, firearm: false, items: [] };
+  const g: Gear = { attack: 0, defence: 0, firearm: false, items: [],kits:[],payBonus:0,trainingBonus:0 };
   for (const r of rows) {
     g.attack += (r.m.attack ?? 0) + (r.upgrade === 'grip' ? 1 : 0);
     g.defence += (r.m.defence ?? 0) + (r.upgrade === 'lining' ? 1 : 0);
     g.firearm ||= !!r.m.firearm;
     g.items.push(r.name);
   }
+  const bonus=kitBonuses(rows);g.kits=bonus.kits;g.attack+=bonus.attack;g.defence+=bonus.defence;g.payBonus=bonus.pay;
+  const training=await one(w.db,"SELECT xp FROM character_skills WHERE character_id=$1 AND skill_key='conditioning'",[characterId]);
+  g.trainingBonus=conditioningBonus(skillProgress('conditioning',training?.xp??0).level);
+  g.attack+=g.trainingBonus;g.defence+=g.trainingBonus;
   const e = await effect(w, characterId);
   if (e?.item_key === 'neon' && e.boosting) g.attack += 3;
   if (e?.item_key === 'greenleaf' && !e.boosting && e.blocked) g.attack -= 2;
@@ -59,6 +70,13 @@ export async function wear(w: World, characterId: string) {
     `UPDATE inventory_stacks s SET condition_percent=GREATEST(0, condition_percent -
        CASE WHEN s.metadata->>'upgrade'='reinforced' THEN 3 ELSE 5 END)
      FROM equipment_slots q WHERE q.character_id=s.character_id AND q.item_id=s.item_id AND s.character_id=$1`, [characterId]);
+}
+
+// Work gear only wears when its complete salary bonus was actually used.
+export async function wearShiftKit(w:World,characterId:string){
+  await w.db.query(`UPDATE inventory_stacks s SET condition_percent=GREATEST(0,condition_percent-2)
+    FROM equipment_slots q JOIN items i ON i.id=q.item_id
+    WHERE s.character_id=q.character_id AND s.item_id=q.item_id AND s.character_id=$1 AND i.metadata->>'kit'='shiftline'`,[characterId]);
 }
 
 // Removes contraband from the person, never from a stash. `all` also takes licensed firearms (on arrest).

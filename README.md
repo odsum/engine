@@ -363,8 +363,8 @@ DAYZVIEW on 0.17.18 as well. Tests: `npm test` requires a real PostgreSQL
 instance with permissions to create temporary test databases. Do not run
 tests against a production-only database account.
 
-The larger outline's property, business ownership, elections and stock-market
-systems are intentionally later work, to keep the current city loop easy to play.
+At this historical release, property, business ownership, elections and stock-market
+systems were deferred. See later release sections for implemented civic and real-estate systems.
 
 ## 0.17.18 — City power and civic leadership
 
@@ -479,3 +479,69 @@ and gameplay constraints.
 - Extension: commands and events use the authenticated API and the sidebar, not native PMs.
 - The native bot now asks unregistered users to choose a character name via the configured prefix and `join <gamename>`, before creating credentials or character records. Numeric map/item shortcuts resolve to permanent content keys; gig IDs remain database codes.
 - NPC autonomy advances one selected resident per city cycle (bounded probability); wallet/XP and organization membership are persisted. Criminals build toward founding crews using the ordinary creation fee; recruitment is limited and human invitations must be accepted. Existing offline/new player robbery protections still apply.
+
+## 0.17.22 — Neighborhood economy, academy, hospital and court
+
+These are original HU$TLE City mechanics. Use your selected popup prefix in
+chat; examples below show the command names without a prefix.
+
+| Command | Gameplay |
+|---|---|
+| `academy` | Review 12 workshops, skill levels and certification |
+| `go 1`, then `train creative` | Travel Downtown, pay 25 wallet cash, gain 15 existing skill XP |
+| `properties` | See all four properties and accrued rent in your city |
+| `property buy 1` | Buy a unit using bank funds (minimum character level applies) |
+| `property collect` | Collect all due rent in the current city into your bank |
+| `property sell 1` | Sell at 75% of purchase price, plus pending rent |
+| `hospital` | View recovery countdown |
+| `treat 21` or `treat 4` | Use one Clinic Dressing or Trauma Kit to shorten a hospital stay |
+| `court`, `bail` | Check hearing or bail status; pay bail when eligible |
+
+Academy: the existing five skill levels remain authoritative. Courses use a
+shared 180-second cooldown and stop awarding XP at certification (300 XP).
+They do not award character/rank XP. Legal career skills improve existing
+salary bonuses; Conditioning adds +1 attack and defence at skill level 3,
++2 at level 5. Normal jobs/gigs still advance relevant skills.
+
+Real estate: one individual unit of each type per player per city (not a
+competitive auction). Four original property types cost 650–2300; rent is
+24–85 per completed real-time hour. Unclaimed rent stores at most six hours,
+including offline time. A claim advances the cursor through all completed
+hours, preserving the partial hour. There is no repeatable double claim.
+Purchase, rent and resale settle through the transactional ledger.
+
+Gear: shortcuts 20–25 add food, medical dressing and two equipment kits.
+Blockguard (coat + wrist wraps) adds +2 defence while both slots are equipped
+and usable. Shiftline (bag + boots) adds +5% work pay while complete, with
+wear during shifts. Existing weapons, equipment condition and repair rules
+continue to apply.
+
+Hospital: a fight loser who is shot or whose health falls below 20 is admitted
+for 100 seconds. Game mutations other than treatment are blocked until
+automatic discharge (full health); status queries work. Clinic Dressing
+reduces recovery by 25s and Trauma Kit by 40s, once per stay.
+
+Court: minor bookings retain the existing sentence/bail choice. Fight,
+bank robbery and high-wanted repeat cases await an automatic 90s hearing.
+Evidence of at least 65/100 results in conviction; weaker cases are dismissed
+with no fine and excluded from repeat-offence history. Time served is credited.
+Bail is unavailable until a serious hearing concludes; conviction permits
+bail or serving the remaining sentence. Existing arrest confiscation and
+licence revocation still apply at booking. Rates are calculated from the
+sentence, at 150 per 90-second block by default, multiplied by district:
+Little Italy ×1, Downtown ×1.20, Docks ×1.10, Foundry ×1.15. The final
+rounded bail price is stored at booking. Repeat sentences increase by 50%
+per recent offence, with existing caps.
+
+World settings: `trainingCooldownSeconds`, `trainingCost`,
+`trainingSkillXp`, `hospitalSeconds`, `hospitalKnockoutHealth`,
+`trialHearingSeconds`, `trialEvidenceThreshold`, existing bail/sentence
+settings. Operator-mode personal replies stay private; DAYZVIEW displays
+them in the player sidebar, and automatic public news follows the host's
+city-news preference.
+
+Upgrade: migrations 011–013 add kit slots/catalogue inventory, property deeds,
+court fields and hospital stays. Back up the database before starting the
+updated server. Rules and command tests run without PostgreSQL; the full
+integration suite requires a disposable PostgreSQL server with permission
+to create databases. Existing property and skill balances are not reset.

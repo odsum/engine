@@ -4,6 +4,7 @@ import { transaction, type Db } from './db.ts';
 import { parse, type Input, type Parsed } from './commands.ts';
 import { DEFAULTS, type Config } from './config.ts';
 import { jailStatus,releaseDue } from './sentencing.ts';
+import { hospitalStatus,dischargeDue } from './hospital.ts';
 import { GameError } from './errors.ts';
 import type { Rng } from './core.ts';
 
@@ -73,9 +74,19 @@ async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng, 
       }
     }
   }
+  if(character.status==='hospitalized'){
+    if(!mutation)await lockWorld(db,req.worldId);
+    const discharged=await dischargeDue({db,config,rng,requestId:req.requestId??''},req.worldId,character.id);
+    const fresh=discharged[0]??(await db.query('SELECT status,health FROM characters WHERE id=$1',[character.id])).rows[0];
+    if(fresh?.status==='active'){character.status='active';character.health=fresh.health;}
+  }
   if (!command.allowedStates.includes(character.status)) {
     const j=character.status==='jailed'?await jailStatus({db,config,rng,requestId:req.requestId??''},character.id):null;
-    throw new GameError(character.status === 'jailed' ? 'IN_JAIL' : 'FORBIDDEN',j?{remainingSeconds:j.remainingSeconds,bailCost:j.bailCost}:{});
+    if(character.status==='hospitalized'){
+      const h=await hospitalStatus({db,config,rng,requestId:req.requestId??''},character.id);
+      throw new GameError('IN_HOSPITAL',{remainingSeconds:h?.remainingSeconds??0});
+    }
+    throw new GameError(character.status === 'jailed' ? 'IN_JAIL' : 'FORBIDDEN',j?{remainingSeconds:j.remainingSeconds,bailCost:j.bailCost,courtPhase:j.courtPhase,hearingSeconds:j.hearingSeconds}:{});
   }
 
   if (command.cooldownKey) {

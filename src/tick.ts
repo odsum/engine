@@ -9,6 +9,7 @@ import { rotateChallenges } from './handlers/power.ts';
 import { settleEffects } from './gear.ts';
 import { releaseDue } from './sentencing.ts';
 import { refreshGigBoard } from './gig-board.ts';
+import { dischargeDue } from './hospital.ts';
 
 export async function tick(pool: pg.Pool, worldId: string, options: Options & NpcScope = {}) {
   return transaction(pool, async (db) => {
@@ -22,6 +23,7 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options & Np
 
     // Jail releases.
     await releaseDue(w,worldId);
+    await dischargeDue(w,worldId);
 
     await settleEffects(w, worldId);
     await db.query(`UPDATE characters c SET health=LEAST(max_health, health+5) FROM active_effects e
@@ -52,7 +54,7 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options & Np
        WHERE m.character_id=s.character_id AND c.id=s.character_id AND c.world_id=$1 AND m.n>0`,
       [worldId, w.config.heatDecayPerMinute]);
 
-    await db.query(`UPDATE characters SET health=LEAST(max_health, health+5) WHERE world_id=$1 AND health<max_health`, [worldId]);
+    await db.query(`UPDATE characters SET health=LEAST(max_health, health+5) WHERE world_id=$1 AND health<max_health AND status<>'hospitalized'`, [worldId]);
     await db.query(`UPDATE business_inventory SET quantity=LEAST(20, quantity+2) WHERE quantity<20 AND unit_price_minor>0
       AND business_id IN (SELECT id FROM businesses WHERE world_id=$1)`, [worldId]);
 

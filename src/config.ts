@@ -11,6 +11,8 @@ export const DEFAULTS = {
   heistBaseChance: 0.35, heistPerCrew: 0.12, heistMaxCrew: 4,
   crewCreateCost: 500,
   gigCooldownSeconds: 90, careerSkillXp: 12,
+  trainingCooldownSeconds: 180, trainingCost: 25, trainingSkillXp: 15,
+  hospitalSeconds: 100, hospitalKnockoutHealth: 20, trialHearingSeconds: 90, trialEvidenceThreshold: 65,
   npcCycleSeconds: 60, npcRecentSeconds: 300, npcNewPlayerGraceSeconds: 180,
   npcVictimCooldownSeconds: 600, npcPlayerTargetChance: 0.35, npcLossCap: 20, npcLossPercent: 10,
   substancesEnabled: true, effectSeconds: 900, comedownSeconds: 300, carryLimit: 10, stashLimit: 50,
