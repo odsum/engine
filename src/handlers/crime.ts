@@ -1,3 +1,4 @@
+import { remember } from '../relationships.ts';
 import { sentenceFor, jailStatus, districtBail, needsHearing } from '../sentencing.ts';
 import { admit, injuryReason } from '../hospital.ts';
 import { renderCommandText } from '../command-text.ts';
@@ -63,9 +64,10 @@ export async function fight(ctx: Ctx, p: Params) {
   await wear(ctx, t.id);
   // Gunfire is always noticed.
   await recordCrime(ctx, c, 'fight', won ? 'success' : 'failed', me.firearm ? 23 : 8, me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
+  const memory=t.is_npc?await remember(ctx,t.id,c.id,'fight'):null;
   const xp = await streetReward(ctx,won&&t.is_npc);
   await emit(ctx, c, 'crime.fight', `🥊 ${c.name} attacked ${t.name} and ${won ? 'won' : 'lost'}`, 'public');
-  return { target: t.name, won, damage, weapons: me.items, hospital, ...xp };
+  return { target: t.name, won, damage, weapons: me.items, hospital, ...(memory?{relationship:memory.relationship}:{}), ...xp };
 }
 
 export async function mug(ctx: Ctx, p: Params) {
@@ -82,7 +84,8 @@ export async function mug(ctx: Ctx, p: Params) {
     if (!t.is_npc) await emit(ctx, t, 'crime.mugged', `😠 ${c.name} mugged you for ${loot}. Keep cash in the bank!`);
   }
   await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
-  return { target: t.name, won, loot, ...await streetReward(ctx,won&&t.is_npc&&loot>0) };
+  const memory=t.is_npc?await remember(ctx,t.id,c.id,'mug'):null;
+  return { target: t.name, won, loot, ...(memory?{relationship:memory.relationship}:{}), ...await streetReward(ctx,won&&t.is_npc&&loot>0) };
 }
 
 export async function steal(ctx: Ctx) {
@@ -148,6 +151,7 @@ export async function search(ctx: Ctx, p: Params) {
     ON CONFLICT (character_id, action_key) DO UPDATE SET available_at=EXCLUDED.available_at`, [t.id]);
   const seized = await confiscate(ctx, t.id, false);
   if (seized.length) await recordCrime(ctx, t, 'other', 'interrupted', 10, true);
+  if(t.is_npc)await remember(ctx,t.id,ctx.character.id,'search');
   await audit(ctx, ctx.character, 'police.search', t.id, { seized });
   await emit(ctx, t, 'police.searched', seized.length ? `👮 You were searched and lost ${seized.join(', ')}` : '👮 You were searched');
   return { suspect: t.name, seized };
@@ -199,6 +203,7 @@ export async function arrest(ctx: Ctx, p: Params) {
   if (!k) throw new GameError('NOT_ENOUGH_EVIDENCE');
   const o = await one(ctx.db, `SELECT id FROM police_officers WHERE character_id=$1 AND status='active'`, [ctx.character.id]);
   const result = await jail(ctx, t, k.id, o.id, 'case');
+  if(t.is_npc)await remember(ctx,t.id,ctx.character.id,'arrest');
   await transfer(ctx, ctx.character.world_id, 'police.bounty', system('payroll'), wallet(ctx.character.id), ctx.config.arrestBounty);
   const xp = await grantXp(ctx, ctx.character.id, 40, 2);
   await audit(ctx, ctx.character, 'police.arrest', t.id, result);
@@ -261,7 +266,7 @@ export async function heistJoin(ctx: Ctx) {
   await atBank(ctx);
   const r = await planning(ctx);
   if (!r) throw new GameError('NO_HEIST');
-  const n = await one(ctx.db, `SELECT count(*) AS n, bool_or(character_id=$2) AS joined FROM bank_robbery_participants WHERE robbery_id=$1`,
+  const n = await one(ctx.db, `SELECT count(*)::int AS n, bool_or(character_id=$2) AS joined FROM bank_robbery_participants WHERE robbery_id=$1`,
     [r.id, ctx.character.id]);
   if (n.joined) throw new GameError('ALREADY_JOINED');
   if (n.n >= ctx.config.heistMaxCrew) throw new GameError('CREW_FULL');

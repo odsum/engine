@@ -1,3 +1,4 @@
+import { remember } from '../relationships.ts';
 import { renderCommandText } from '../command-text.ts';
 // Organizations (player crews).
 import { GameError } from '../errors.ts';
@@ -59,11 +60,12 @@ export async function invite(ctx: Ctx, p: Params) {
 
 export async function join(ctx: Ctx, p: Params) {
   if (await membership(ctx)) throw new GameError('ALREADY_IN_CREW');
-  const o = await one(ctx.db, `SELECT o.id, o.name FROM organizations o JOIN organization_members m ON m.organization_id=o.id
+  const o = await one(ctx.db, `SELECT o.id, o.name,o.founder_character_id FROM organizations o JOIN organization_members m ON m.organization_id=o.id
     WHERE m.character_id=$1 AND m.status='invited' AND o.status='active' AND lower(o.name)=lower($2)`, [ctx.character.id, p.name]);
   if (!o) throw new GameError('NO_INVITE');
   await ctx.db.query(`UPDATE organization_members SET status='active', joined_at=now() WHERE organization_id=$1 AND character_id=$2`,
     [o.id, ctx.character.id]);
+  if(o.founder_character_id)await remember(ctx,o.founder_character_id,ctx.character.id,'crew');
   await note(ctx, o.id, 'organization.joined', `🤝 ${ctx.character.name} joined ${o.name}`);
   return { name: o.name };
 }

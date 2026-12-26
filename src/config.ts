@@ -14,7 +14,7 @@ export const DEFAULTS = {
   propertyRentCapHours: 6, propertyResalePercent: 75, academyDistrict: 'downtown',
   trainingCooldownSeconds: 180, trainingCost: 25, trainingSkillXp: 15,
   hospitalSeconds: 100, hospitalKnockoutHealth: 20, trialHearingSeconds: 90, trialEvidenceThreshold: 65,
-  npcCycleSeconds: 60, npcRecentSeconds: 300, npcNewPlayerGraceSeconds: 180,
+  npcTalkCooldownSeconds: 300, npcCycleSeconds: 60, npcRecentSeconds: 300, npcNewPlayerGraceSeconds: 180,
   npcVictimCooldownSeconds: 600, npcPlayerTargetChance: 0.35, npcLossCap: 20, npcLossPercent: 10,
   substancesEnabled: true, effectSeconds: 900, comedownSeconds: 300, carryLimit: 10, stashLimit: 50,
   demandPerHour: 10, licenceCost: 300, growCycleSeconds: 600,

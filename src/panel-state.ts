@@ -1,0 +1,48 @@
+// Private, read-only UI snapshot. It does not execute commands or consume their
+// rate limit. The engine handlers are still the authority for every action.
+import { all,one,type Ctx } from './core.ts';
+import { profile,inventory,look,shop } from './handlers/city.ts';
+import { COMMANDS } from './commands.ts';
+import { DEFAULTS } from './config.ts';
+import { licensed,holdsContraband,carriedSubstances,effect } from './gear.ts';
+import type { Db } from './db.ts';
+import type pg from 'pg';
+// Joining belongs to the text adapter, before the character exists.
+export const commandDirectory=()=>[
+  {name:'player.join',aliases:['join'],description:'Create a character (2–20 characters)',type:'mutation',parameters:{name:{type:'string'}},allowedStates:[]},
+  ...COMMANDS.map(({name,aliases,description,type,parameters,allowedStates})=>({name,aliases,description,type,parameters,allowedStates}))
+];
+export async function panelState(db:Db,worldId:string,cityId:string,provider:string,user:string){
+  const c=await one(db,`SELECT c.*,w.config,d.slug AS district_slug FROM characters c
+    JOIN worlds w ON w.id=c.world_id JOIN districts d ON d.id=c.district_id
+    JOIN player_accounts a ON a.id=c.account_id JOIN platform_identities p ON p.account_id=a.id
+    WHERE c.world_id=$1 AND c.city_id=$2 AND p.provider=$3 AND p.provider_user_id=$4 AND NOT a.is_npc AND a.status='active' AND c.status<>'deleted'`,[worldId,cityId,provider,user]);
+  if(!c)return {joined:false};
+  const config={...DEFAULTS,...c.config};
+  const ctx:Ctx={db,character:c,config,rng:Math.random,requestId:''};
+  const p=await profile(ctx);
+  const held=await inventory(ctx);
+  const facts=await one(db,`SELECT
+    (SELECT j.job_key FROM employment_records e JOIN job_definitions j ON j.id=e.job_id WHERE e.character_id=$1 AND e.status='active' LIMIT 1) AS "jobKey",
+    (SELECT j.career_type FROM employment_records e JOIN job_definitions j ON j.id=e.job_id WHERE e.character_id=$1 AND e.status='active' LIMIT 1) AS career,
+    EXISTS(SELECT 1 FROM police_officers WHERE character_id=$1 AND status='active') AS officer,
+    EXISTS(SELECT 1 FROM bank_locations b JOIN businesses s ON s.id=b.business_id WHERE b.city_id=$2 AND b.active AND s.district_id=$3) AS "atBank",
+    EXISTS(SELECT 1 FROM businesses WHERE district_id=$3 AND business_key='backroom' AND status='open') AS "atGrow",
+    (SELECT count(*)::int FROM hustle_missions WHERE assigned_character_id=$1 AND status IN ('accepted','in_progress') AND deadline_at>now()) AS "activeMissions",
+    (SELECT count(*)::int FROM grow_plots WHERE character_id=$1) AS "plots",
+    (SELECT r.leader_character_id=$1 FROM bank_robberies r WHERE r.city_id=$2 AND r.status='started' AND r.started_at>now()-interval '5 minutes' LIMIT 1) AS "heistLeader",
+    EXISTS(SELECT 1 FROM bank_robberies r JOIN bank_robbery_participants b ON b.robbery_id=r.id WHERE r.city_id=$2 AND r.status='started' AND r.started_at>now()-interval '5 minutes' AND b.character_id=$1) AS "heistJoined"`,[c.id,cityId,c.district_id]);
+  const cds=await all(db,`SELECT action_key,ceil(extract(epoch FROM available_at-clock_timestamp()))::int AS seconds FROM cooldowns WHERE character_id=$1 AND available_at>clock_timestamp()`,[c.id]);
+  const local=await look(ctx);
+  const people=local.people.map((p:any)=>({name:p.name,npc:p.is_npc===true,level:p.level,job:p.title??undefined,role:p.npc_role??undefined,artKey:p.npc_art_key??undefined,relationship:p.relationship}));
+  return {joined:true,profile:p,people,availability:{...facts,district:c.district_slug,inventory:held.items,goods:(await shop(ctx)).goods,
+    cooldowns:Object.fromEntries(cds.map(r=>[r.action_key,r.seconds])),licence:await licensed(ctx,c.id),contraband:await holdsContraband(ctx,c.id),carried:await carriedSubstances(ctx,c.id),effect:await effect(ctx,c.id)??null,
+    rules:{substancesEnabled:config.substancesEnabled,carryLimit:config.carryLimit,licenceCost:config.licenceCost,academyDistrict:config.academyDistrict,trainingCost:config.trainingCost,maxActiveMissions:config.maxActiveMissions,crewCreateCost:config.crewCreateCost}}};
+}
+export async function roomLevels(db:pg.Pool,worldId:string,cityId:string,provider:string,users:string[]){
+  if(!users.length)return [];
+  return (await db.query(`SELECT p.provider_user_id AS username,c.level FROM characters c
+    JOIN player_accounts a ON a.id=c.account_id JOIN platform_identities p ON p.account_id=a.id
+    WHERE c.world_id=$1 AND c.city_id=$2 AND p.provider=$3 AND p.provider_user_id=ANY($4::text[])
+    AND NOT a.is_npc AND a.status='active' AND c.status IN ('active','jailed','hospitalized') ORDER BY p.provider_user_id`,[worldId,cityId,provider,users])).rows;
+}

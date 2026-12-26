@@ -12,7 +12,9 @@ import {districtBail} from '../src/sentencing.ts';
 test('installer blueprint is complete and matches rule fallbacks',()=>{
   const sql=readFileSync(new URL('../db/014_database_catalog.sql',import.meta.url),'utf8');
   const data=JSON.parse(sql.split('$blueprint$')[1]);
-  assert.deepEqual(data.DEFAULTS,DEFAULTS);
+  const migration=readFileSync(new URL('../db/015_npc_relationships.sql',import.meta.url),'utf8');
+  assert.match(migration,/jsonb_build_object\('npcTalkCooldownSeconds',300\)/);
+  assert.deepEqual({...data.DEFAULTS,npcTalkCooldownSeconds:300},DEFAULTS);
   assert.equal(new Set(data.ITEMS.map(i=>i.shortcut)).size,data.ITEMS.length);
   assert.equal(new Set(data.DISTRICTS.map(d=>d.shortcut)).size,data.DISTRICTS.length);
   for(const j of data.JOBS)assert.ok(data.SKILLS.some(s=>s.key===j.skill));

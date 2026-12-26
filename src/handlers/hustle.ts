@@ -1,3 +1,4 @@
+import { remember } from '../relationships.ts';
 import { GameError } from '../errors.ts';
 import { one, all, emit, addHeat, removeItem, transfer, system, wallet, grantXp, isOfficer, type Ctx, type Params } from '../core.ts';
 import { effect } from '../gear.ts';
@@ -37,7 +38,7 @@ export async function list(ctx: Ctx) {
 async function lock(ctx: Ctx, code: number) {
   const m = await one(ctx.db,
     `WITH contacts AS (${GIG_CONTACTS})
-     SELECT m.*, t.recommended_level, t.time_limit_seconds, t.config AS template, b.district_id AS target_district,
+     SELECT m.*, t.recommended_level, t.time_limit_seconds, t.config AS template, COALESCE(t.boss_character_id,g.boss_id) AS boss_id, b.district_id AS target_district,
             g.district_id AS boss_district,g.district AS boss_name,g.district_slug AS boss_slug,g.boss_name AS contact_name,
             m.expires_at <= clock_timestamp() AS offer_expired, m.deadline_at <= clock_timestamp() AS past_deadline
      FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
@@ -101,6 +102,7 @@ export async function complete(ctx: Ctx, p: Params) {
   if (m.template.heat) await addHeat(ctx, c, m.template.heat);
   await emit(ctx, c, 'hustle.mission.completed', `🎉 ${c.name} finished a hustle`, 'public', { code: m.code });
   const skill=await learn(ctx,(m.template.skill&&await one(ctx.db,'SELECT 1 FROM skill_definitions WHERE world_id=$1 AND skill_key=$2',[ctx.character.world_id,m.template.skill]))?m.template.skill:m.template.heat?'street_trade':'logistics',ctx.config.careerSkillXp);
+  if(m.boss_id)await remember(ctx,m.boss_id,c.id,'gig');
   return { code: m.code, reward: m.reward_minor, xp: gained, skill, ...xp };
 }
 

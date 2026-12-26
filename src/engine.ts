@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { transaction, type Db } from './db.ts';
-import { parse, type Input, type Parsed } from './commands.ts';
+import { parse, commandSuggestions, type Input, type Parsed } from './commands.ts';
 import { DEFAULTS, type Config } from './config.ts';
 import { jailStatus,releaseDue } from './sentencing.ts';
 import { hospitalStatus,dischargeDue } from './hospital.ts';
@@ -141,7 +141,8 @@ export async function execute(pool: pg.Pool, req: Request, options: Options = {}
         await pool.query(`INSERT INTO audit_logs(account_id, world_id, action, reason) VALUES ($1,$2,$3,'forbidden')`,
           [req.accountId, req.worldId, action]).catch(() => {});
       }
-      return { success: false, action, error: { code: e.code, details: e.details } };
+      const details=action===null&&['INVALID_COMMAND','INVALID_ARGUMENT'].includes(e.code)?{...e.details,usage:commandSuggestions(req.input)}:e.details;
+      return { success: false, action, error: { code: e.code, details } };
     }
     if (e?.code === 'P0001' && String(e.message).startsWith('Insufficient funds')) {
       return { success: false, action, error: { code: 'INSUFFICIENT_FUNDS', details: {} } };

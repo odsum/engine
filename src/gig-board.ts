@@ -3,7 +3,7 @@
 import type { Db } from './db.ts';
 export const GIG_CONTACTS = `
   SELECT t.id AS template_id,t.world_id,b.city_id,b.id AS business_id,
-    npc.district_id,d.name AS district,d.slug AS district_slug,t.recommended_level,npc.name AS boss_name
+    npc.id AS boss_id,npc.district_id,d.name AS district,d.slug AS district_slug,t.recommended_level,npc.name AS boss_name
   FROM hustle_templates t
   JOIN businesses b ON b.id=(t.config->>'to')::uuid AND b.world_id=t.world_id
   JOIN characters npc ON npc.world_id=t.world_id AND npc.city_id=b.city_id AND (npc.id=t.boss_character_id OR (t.boss_character_id IS NULL AND npc.name=t.config->>'boss')) AND npc.status='active'

@@ -579,3 +579,27 @@ court fields and hospital stays. Back up the database before starting the
 updated server. Rules and command tests run without PostgreSQL; the full
 integration suite requires a disposable PostgreSQL server with permission
 to create databases. Existing property and skill balances are not reset.
+
+## 0.17.24 — Command UX, player dashboard and NPC memory
+
+The command registry now supplies usage for unknown commands and malformed
+arguments, including likely matches for misspellings, multiword command
+families and common intentions. Suggestions never execute a command. The
+room relay sends short syntax guidance privately when PM transport is
+available; otherwise it may send only the non-personal usage hint publicly.
+New bot players still choose a game name through the join prompt.
+
+`GET /v1/rooms/:room/panel-state` provides a private, authenticated snapshot of
+the active character, current district roster, inventory, and availability
+facts. It is read-only and does not consume a command or perform an action.
+The catalogue exposes the complete supported command directory, including join.
+Room events include only public level data for requested visible usernames
+in the authenticated city. Player balances and relationships are not exposed
+to other players' camera badges.
+
+Migration 015 persists directional NPC relationships. Friendly conversations,
+completed gigs and accepted recruitment build trust; attempted muggings,
+fights, searches and arrests can build hostility. The relationship persists
+through reconnects and renames. NPCs prefer hostile rather than friendly
+targets when making their simulated crime/recruitment choices. See
+DATABASE_SETTINGS.md for the relationship configuration.

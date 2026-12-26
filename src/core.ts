@@ -49,8 +49,10 @@ async function accountId(w: World, worldId: string, a: Account): Promise<string>
 }
 
 export async function balance(w: World, worldId: string, a: Account): Promise<number> {
-  const id = await accountId(w, worldId, a);
-  return (await one(w.db, 'SELECT COALESCE(SUM(amount_minor),0)::bigint AS b FROM transaction_entries WHERE ledger_account_id=$1', [id])).b;
+  // Reading a missing account returns zero without creating a ledger account.
+  return (await one(w.db, `SELECT COALESCE(SUM(e.amount_minor),0)::bigint AS b
+    FROM ledger_accounts a JOIN transaction_entries e ON e.ledger_account_id=a.id
+    WHERE a.world_id=$1 AND a.account_code=$2`, [worldId, a.kind+':'+a.key])).b;
 }
 
 export async function transfer(w: World, worldId: string, type: string, from: Account, to: Account, amount: number) {

@@ -1,3 +1,4 @@
+import { panelState,roomLevels,commandDirectory } from './panel-state.ts';
 import { loadCatalog } from './catalog.ts';
 import { wireCommand } from './command-text.ts';
 // HTTP API for chat clients such as DayzView. Each player's client talks to it directly.
@@ -15,7 +16,7 @@ import { handleMessage } from './chat.ts';
 import { feed, botFeed } from './events.ts';
 import { transaction } from './db.ts';
 import { lockWorld } from './engine.ts';
-import { COMMANDS } from './commands.ts';
+import { COMMANDS, parse, commandSuggestions, usage } from './commands.ts';
 import { dashboardSnapshot } from './dashboard.ts';
 import { normalizeBotKeys } from './bot-keys.ts';
 import { canUsePublicTransport, relayReply, onboardingText } from './relay-policy.ts';
@@ -58,7 +59,6 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
   // Separate, room-scoped credentials; never use player tokens as relay credentials.
   const relays = new Map<string, { id: string; operator: string; at: number; last: number; count: number; commandTimes: number[]; users: Map<string, number>; naming:Map<string,number> }>();
   const dashboardCalls=new Map<string,number[]>();
-  const words = new Set(['join', ...COMMANDS.flatMap(c => c.aliases.map(a => a.split(' ')[0]))]);
   const worldId = stableId('world', WORLD);
   const presence = new Map<string, { room: string; at: number }>(); // username -> where they are playing
 
@@ -153,6 +153,15 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     return city;
   }
 
+  // A cam may belong to a registered player who hasn't issued a recent command.
+  // Accept the visible room roster as public level lookup keys, never private feed recipients.
+  const levels=(room:string,cityId:string,visible:unknown[]=[])=>{
+    const users=[...new Set([...presence.keys()].filter(u=>live(u)?.room===room).concat(
+      visible.slice(0,100).filter((u):u is string=>typeof u==='string'&&USER.test(u.toLowerCase())).map(u=>u.toLowerCase())))]
+      .filter(u=>!activeOperators().has(u)&&u!=='guest');
+    return roomLevels(pool,worldId,cityId,PROVIDER,users);
+  };
+
   async function readDashboard(room:string){
     const t=Date.now(), hits=(dashboardCalls.get(room)??[]).filter(n=>t-n<60000);
     if(hits.length>=20)throw new HttpError(429,'dashboard refresh limit');
@@ -225,11 +234,11 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       if (!Number.isSafeInteger(b.after) || Number(b.after) < 0 || !Array.isArray(b.online) || b.online.length > 100)
         throw new HttpError(400, 'bad event request');
       const online = b.online.filter((u): u is string => typeof u === 'string' && USER.test(u) && u !== 'guest' && !activeOperators().has(u.toLowerCase()));
-      return botFeed(pool, worldId, city.city_id, PROVIDER, Number(b.after), online, {publicOnly:true, news:b.news!==false});
+      return {...await botFeed(pool, worldId, city.city_id, PROVIDER, Number(b.after), online, {publicOnly:true, news:b.news!==false}),players:await levels(room,city.city_id,Array.isArray(b.levelUsers)?b.levelUsers:[])};
     }
     const user = field(b, 'username', 32).toLowerCase();
     const text = field(b, 'text', 200), messageId = field(b, 'messageId', 100);
-    if (!USER.test(user) || user === 'guest' || !words.has(/^\?([a-z]+)(?:\s|$)/i.exec(text)?.[1].toLowerCase() ?? ''))
+    if (!USER.test(user) || user === 'guest' || !/^\?[a-z][a-z0-9_-]{0,29}(?:\s|$)/i.test(text))
       throw new HttpError(400, 'invalid bot command or account');
     assertPlayer(user);
     const publicOnly=b.publicOnly===true;
@@ -249,7 +258,19 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     if(!joining){
       const existing=(await pool.query(`SELECT 1 FROM characters c JOIN platform_identities p ON p.account_id=c.account_id
         WHERE p.provider=$1 AND p.provider_user_id=$2 AND c.world_id=$3 AND c.status<>'deleted'`,[PROVIDER,user,worldId])).rows[0];
-      if(!existing){lease.naming.set(user,now);return {reply:{text:onboardingText,private:!publicOnly&&/^\?help(?:\s|$)/i.test(text),action:'player.join',ok:false}};}
+      if(!existing){
+        lease.naming.set(user,now);
+        let hint='';try{parse(text);}catch{hint='\nTry after joining: '+commandSuggestions(text)[0];}
+        return {reply:{text:onboardingText+hint,private:!publicOnly&&/^\?help(?:\s|$)/i.test(text),action:'player.join',ok:false}};
+      }
+    }
+    if(!joining){
+      try{parse(text);}catch(e:any){
+        if(e?.code==='INVALID_ARGUMENT'||e?.code==='INVALID_COMMAND'){
+          return {reply:{text:(e.code==='INVALID_COMMAND'?'❓ Unknown command. Try:':'⚠️ Usage:')+'\n'+commandSuggestions(text).join('\n'),private:!publicOnly,action:'help.unknown',ok:false}};
+        }
+        throw e;
+      }
     }
     if(publicOnly&&!canUsePublicTransport(text)){
       if(/^\?help(?:\s|$)/i.test(text))return {reply:{text:'🎮 '+wireCommand('join <gamename>')+' · '+wireCommand('hustle')+' · '+wireCommand('jobs')+' · '+wireCommand('map')+'. Personal details require PMs.',private:false,action:'help.get',ok:true}};
@@ -257,8 +278,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     }
     if (/^\?help(?:\s+full)?$/i.test(text)) {
       const full=/\sfull$/i.test(text);
-      const commands=full?COMMANDS.map(c=>wireCommand(c.aliases[0]) + Object.entries(c.parameters).map(([name,r]) =>
-        r.optional ? ' ['+name+']' : ' <'+name+'>').join('')):
+      const commands=full?[wireCommand('join <name>'),...COMMANDS.map(c=>usage(c))]:
         ['join <gamename>','map','go <district>','hustle','gig <id>','jobs','apply <job>','work','me','bank','gear','academy','properties','hospital','court','help full'].map(wireCommand);
       return {reply:{text:['📖 Commands',...commands].join('\n'),private:true,action:'help.get',ok:true}};
     }
@@ -284,7 +304,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       if (!ROOM.test(room)) throw new HttpError(400, 'bad room');
       return relay(req, room, bot[2]);
     }
-    const m = /^\/v1\/rooms\/([^/]+)\/(enter|commands|events|leave|catalog)$/.exec(url.pathname);
+    const m = /^\/v1\/rooms\/([^/]+)\/(enter|commands|events|leave|catalog|panel-state)$/.exec(url.pathname);
     if (!m) throw new HttpError(404, 'not found');
     const user = await userOf(req);
     const room = decodeURIComponent(m[1]).toLowerCase(), action = m[2];
@@ -292,13 +312,20 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     if(action!=='leave')assertPlayer(user);
     if (req.method === 'GET' && action === 'catalog') {
       const city=await here(user,room);
-      return {catalog:await loadCatalog(pool,worldId,city.city_id)};
+      return {catalog:await loadCatalog(pool,worldId,city.city_id),commands:commandDirectory()};
+    }
+    if(req.method==='GET'&&action==='panel-state'){
+      const city=await here(user,room);
+      return transaction(pool,async db=>{
+        await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        return panelState(db,worldId,city.city_id,PROVIDER,user);
+      });
     }
     if (req.method === 'GET' && action === 'events') {
       const city = await here(user, room);
       const after = Number(url.searchParams.get('after') ?? 0);
       if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, 'bad cursor');
-      return feed(pool, worldId, city.city_id, PROVIDER, user, after);
+      return {...await feed(pool, worldId, city.city_id, PROVIDER, user, after),players:await levels(room,city.city_id,url.searchParams.getAll('levelUser'))};
     }
     if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
     if (action === 'enter') return enter(user, room, await body(req));

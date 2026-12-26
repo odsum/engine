@@ -30,7 +30,7 @@ const jailLine=(j:any)=>j.courtPhase==='pending'?`⚖️ Court hearing: ${j.hear
 
 const OK: Record<string, (d: any) => string> = {
   'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[academy]] · [[properties]] · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
-  'help.full': (d) => `📖 Commands\n${d.commands.join(' · ')}`,
+  'help.full': (d) => `📖 Commands\n${d.commands.join('\n')}`,
   'profile.get': (d) => `👤 ${d.name}${d.status === 'jailed' ? ' (🔒 in jail)' : d.status==='hospitalized'?' (🏥 hospital)':''}\n⭐ Level ${d.level} · ${d.experience}/${d.nextLevelAt} XP · ❤️ ${d.health}\n🤝 Rep ${d.reputation} · 🚨 ${d.wanted ? '⭐'.repeat(d.wanted) : 'clean'}\n💼 ${d.job ?? 'no job'} · 🏴 ${d.crew ?? 'no crew'}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}${d.jail?'\n'+jailLine(d.jail):''}${d.hospital?`\n🏥 Hospital: ${d.hospital.remainingSeconds}s left`:''}`,
   'inventory.list': (d) => rows('🎒 Inventory', d.items, (i) => `${withEmoji(itemEmoji(i.key ?? i.name), i.name)} (#${itemCode(i.key??i.name)}) ×${i.quantity}`, '🎒 Your inventory is empty'),
   'city.map': (d) => rows(`🗺️ ${d.city}`, d.districts, (x) => `${x.here ? '📍' : '▫️'} ${withEmoji(districtEmoji(x.slug ?? x.name), x.name)} (${x.slug}) #${districtCode(x.slug)} · [[go]] ${districtCode(x.slug)}: ${withListEmojis(String(x.places).split(', ').filter(Boolean), businessEmoji)}`, ''),
@@ -43,7 +43,7 @@ const OK: Record<string, (d: any) => string> = {
   'power.vote': (d) => '🗳️ Your private ballot for '+d.candidate+' has been recorded.',
   'power.challenge': (d) => '🏅 '+d.title+' — '+d.task+' · ✨ +'+d.xp+' XP\n'+skillLine(d.skill)+up(d),
   'city.news': (d) => rows('📰 City news',d.headlines,(x)=>x,'📰 Quiet in the city.'),
-  'npc.talk': (d) => [`💬 ${d.name}: ${d.hint}`,...d.offers.map((o:any)=>`#${o.code} ${o.title} · 💵 ${o.reward} · [[gig]] ${o.code}`)].join('\n'),
+  'npc.talk': (d) => [`💬 ${d.name}: ${d.hint}${d.relationship?' · '+d.relationship:''}`,...d.offers.map((o:any)=>`#${o.code} ${o.title} · 💵 ${o.reward} · [[gig]] ${o.code}`)].join('\n'),
   'city.travel': (d) => `🚶 You arrived at ${withEmoji(districtEmoji(d.district), d.district)}`,
   'shop.list': (d) => rows('🛒 For sale here', d.goods, (g) => `${withEmoji(itemEmoji(g.key ?? g.name), g.name)} (${g.key}) #${itemCode(g.key)} · [[buy]] ${itemCode(g.key)} · 💵 ${g.price} · ${g.stock} left · ${withEmoji(businessEmoji(g.shop), g.shop)}`, '🛒 No shop here. Try [[map]]'),
   'shop.buy': (d) => `🛍️ Bought ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.cost}`,
@@ -100,7 +100,7 @@ const OK: Record<string, (d: any) => string> = {
   'heist.go': (d) => `🏦 ${d.status.replaceAll('_', ' ').toUpperCase()} · take ${d.total} · crew: ${d.crew.join(', ')}`,
   'police.bail': (d) => d.expired?'🔓 Your sentence is served. No bail charged.':`🔓 Bail paid: ${d.cost}`,
   'police.cases': (d) => rows('🗂️ Open cases', d.cases, (k) => `#${k.code} ${k.type} · ${k.suspect} · 🔎 ${k.suspicion}% · ${k.lastSeen} · [[patrol]] ${k.code}`, '🗂️ No open cases'),
-  'police.investigate': (d) => `🔎 Case #${d.code}: ${d.suspect} is at ${d.suspicion}%${d.canArrest ? ' · 🚔 you can [[arrest]]' : ''}`,
+  'police.investigate': (d) => `🔎 Case #${d.code}: ${d.suspect} is at ${d.suspicion}%${d.canArrest ? ' · 🚔 [[arrest]] '+d.suspect : ''}`,
   'police.patrol': (d) => d.arrested?`🚔 Arrested ${d.suspect} · bounty ${d.bounty} · ${d.district}${up(d)}`:`🔎 Case #${d.code}: ${d.suspicion}% · [[patrol]] ${d.code} again after cooldown`,
   'police.arrest': (d) => `🚔 Arrested ${d.suspect} · ${d.hearing?'court hearing in '+d.hearingSeconds+'s':d.seconds+'s jail'} · bounty ${d.bounty}${up(d)}`,
   'crew.create': (d) => `🏴 Crew ${d.name} founded`,
@@ -163,6 +163,9 @@ export function toText(r: Result, prefix = WIRE_PREFIX,catalog:Catalog=EMPTY_CAT
   if(r.error.code==='AWAITING_COURT'||r.error.code==='IN_JAIL'&&r.error.details.courtPhase==='pending')return renderCommandText(`⚖️ Awaiting court · ${r.error.details.hearingSeconds??r.error.details.remainingSeconds}s until hearing · Bail unavailable. [[court]]`,prefix);
   if(r.error.code==='IN_HOSPITAL')return renderCommandText(`🏥 Recovering in hospital · ${r.error.details.remainingSeconds}s left. [[hospital]]`,prefix);
   if(r.error.code==='IN_JAIL'&&typeof r.error.details.remainingSeconds==='number')return renderCommandText(`🔒 You are in jail · ${r.error.details.remainingSeconds}s left · Bail ${r.error.details.bailCost}. [[bail]] or wait`,prefix);
+  if(['INVALID_COMMAND','INVALID_ARGUMENT'].includes(r.error.code)&&Array.isArray(r.error.details.usage)){
+    return displayCommandText((r.error.code==='INVALID_COMMAND'?'❓ Unknown command. Try:':'⚠️ Usage:')+'\n'+r.error.details.usage.join('\n'),prefix);
+  }
   const wait = r.error.details.retryAfterSeconds;
   return renderCommandText(ERRORS[r.error.code] ?? ERRORS.INTERNAL_ERROR,prefix) + (wait ? ` (${wait}s)` : '');
 }

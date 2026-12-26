@@ -47,6 +47,14 @@ test('room relay requires a scoped key, holds a single lease and validates reque
       const blocked=await call('alpha','command',key,'one',{username:'public_player'+idx,text,messageId:'blocked'+idx,publicOnly:true});
       assert.equal(blocked.status,400);assert.equal(blocked.body.error,'private replies unavailable');
     }
+    const typo=await call('alpha','command',key,'one',{username:'returning_player',text:'?gigg 33',messageId:'typo'});
+    assert.equal(typo.status,200);
+    assert.equal(typo.body.reply.private,true);
+    assert.match(typo.body.reply.text,/\?gig <mission_id>/);
+    const usage=await call('alpha','command',key,'one',{username:'returning_player2',text:'?buy',messageId:'usage',publicOnly:true});
+    assert.equal(usage.status,200);
+    assert.equal(usage.body.reply.private,false);
+    assert.match(usage.body.reply.text,/\?buy <item> \[quantity\]/);
     assert.ok(!queries.some(q=>q.includes('INSERT INTO player_tokens')));
 
     assert.equal((await call('alpha','stop',key,'one')).status,200);

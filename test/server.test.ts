@@ -218,3 +218,25 @@ test('catalogue requires a player seat, rejects bot tokens and scopes city conte
   assert.ok(response.body.catalog.ITEMS.some((n:any)=>n.key==='coffee'));
   assert.equal((await call('/v1/rooms/alpha/catalog',token,{})).status,405);
 });
+
+test('player panel snapshot is private, read-only and camera levels are city scoped',async()=>{
+  const a=await claim('paneltester'),b=await claim('panelpeer'),other=await claim('panelother');
+  await enter('panel-city',a);await enter('panel-city',b);await enter('panel-away',other);
+  assert.equal((await call('/v1/rooms/panel-city/panel-state',a)).body.joined,false);
+  await say('panel-city',a,'?join Panel Tester');await say('panel-city',b,'?join Panel Peer');await say('panel-away',other,'?join Panel Other');
+  await say('panel-city',a,'?deposit 50');
+  const path='/v1/rooms/panel-city/panel-state';
+  assert.equal((await call(path,'bad')).status,401);
+  assert.equal((await call(path,other)).status,409);
+  const result=await call(path,a);
+  assert.equal(result.status,200);
+  assert.equal(result.body.profile.name,'Panel Tester');
+  assert.equal(result.body.profile.bank,50);
+  assert.equal(result.body.profile.wallet,150);
+  assert.equal(result.body.availability.officer,false);
+  assert.ok(result.body.people.some((p:any)=>p.name==='Panel Peer'&&p.level===1&&!p.npc));
+  assert.ok(!result.body.people.some((p:any)=>'wallet' in p||'health' in p||'affinity' in p));
+  await call('/v1/rooms/panel-city/leave',b,{});
+  const levels=(await call('/v1/rooms/panel-city/events?after=0&levelUser=panelpeer&levelUser=panelother',a)).body.players;
+  assert.deepEqual(levels,[{username:'panelpeer',level:1},{username:'paneltester',level:1}]);
+});

@@ -37,7 +37,7 @@ function def(usage: string, name: string, description: string, type: 'query' | '
 export const COMMANDS: Command[] = [
   def('help', 'help.get', 'Quick start guide', 'query', async () => ({})),
   def('help full', 'help.full', 'List commands', 'query', async () => ({
-    commands: COMMANDS.map((c) => `${wireCommand(c.aliases[0])}${Object.entries(c.parameters).map(([k, r]) => r.optional ? ` [${k}]` : ` <${k}>`).join('')}`) })),
+    commands: [wireCommand('join <name>'),...COMMANDS.map(c=>usage(c))] })),
   def('profile|me', 'profile.get', 'Your character', 'query', city.profile),
   def('inventory|inv|bag|bags', 'inventory.list', 'Your items', 'query', city.inventory),
   def('map', 'city.map', 'Districts', 'query', city.map),
@@ -49,11 +49,11 @@ export const COMMANDS: Command[] = [
   def('campaign', 'power.campaign', 'Run for mayor (City Councillor)', 'mutation', power.campaign),
   def('vote', 'power.vote', 'Cast a private election ballot', 'mutation', power.vote, {candidate:str}),
   def('news', 'city.news', 'Recent city news', 'query', news),
-  def('talk', 'npc.talk', 'Talk to a local NPC', 'query', talk, { target: str }),
+  def('talk', 'npc.talk', 'Talk to a local NPC and build rapport', 'mutation', talk, { target: str }),
   def('look', 'city.look', 'Who and what is here', 'query', city.look),
   def('travel|go', 'city.travel', 'Move district', 'mutation', city.travel, { district: str }, { cooldownKey: 'travelCooldownSeconds' }),
   def('shop', 'shop.list', 'Goods here', 'query', city.shop),
-  // Quantity comes first in JSON order but is optional in text: "?buy coffee 3".
+  // Optional quantity follows the item name in text.
   def('buy', 'shop.buy', 'Buy an item', 'mutation', city.buy, { item: str, quantity: qty }),
   def('sell', 'shop.sell', 'Sell an item', 'mutation', city.sell, { item: str, quantity: qty }),
   def('use', 'item.use', 'Use an item', 'mutation', city.use, { item: str }),
@@ -124,7 +124,8 @@ function parseText(text: string): { command: Command; raw: Record<string, unknow
   const body = text.trim();
   if (!body.startsWith('?') || body.length > 200) throw new GameError('INVALID_COMMAND');
   if ((body.match(/"/g)?.length ?? 0) % 2) throw new GameError('INVALID_ARGUMENT', { reason: 'unclosed quote' });
-  const tokens = [...body.slice(1).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+  const parts = [...body.slice(1).matchAll(/"([^"]*)"|(\S+)/g)];
+  const tokens = parts.map(m => m[1] ?? m[2]);
   const hit = COMMANDS.flatMap((command) => command.aliases.map((a) => ({ command, words: a.split(' ') })))
     .sort((a, b) => b.words.length - a.words.length)
     .find((a) => a.words.every((w, i) => tokens[i]?.toLowerCase() === w));
@@ -134,7 +135,7 @@ function parseText(text: string): { command: Command; raw: Record<string, unknow
   const raw: Record<string, unknown> = {};
   // A trailing number fills an optional integer, so names with spaces still work.
   const last = names.at(-1);
-  if (last && hit.command.parameters[last].optional && args.length > 1 && /^\d+$/.test(args.at(-1)!)) {
+  if (last && hit.command.parameters[last].optional && args.length > 1 && parts.at(-1)?.[1]===undefined && /^\d+$/.test(args.at(-1)!)) {
     raw[last] = Number(args.pop());
   }
   const required = names.filter((n) => !hit.command.parameters[n].optional);
@@ -177,4 +178,42 @@ export function parse(input: Input): Parsed {
     params[name] = v;
   }
   return { command, params };
+}
+
+// Usage is generated from the same registry as execution. Never echo raw
+// user arguments in a suggestion or guess an executable value.
+export function usage(c:Pick<Command,'aliases'|'parameters'>,alias=c.aliases[0]){
+  return wireCommand(alias)+Object.entries(c.parameters).map(([key,r])=>r.optional?' ['+key+']':' <'+key+'>').join('');
+}
+function distance(a:string,b:string){
+  const prev=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){let diag=prev[0];prev[0]=i;
+    for(let j=1;j<=b.length;j++){const old=prev[j];prev[j]=Math.min(prev[j]+1,prev[j-1]+1,diag+(a[i-1]===b[j-1]?0:1));diag=old;}
+  }return prev[b.length];
+}
+export function commandSuggestions(input:Input):string[]{
+  if(typeof input!=='string'){
+    const c=COMMANDS.find(c=>c.name===input?.action);
+    return c?[usage(c)]:[wireCommand('help full')];
+  }
+  const tokens=input.trim().slice(1).toLowerCase().split(/\s+/).slice(0,2).map(v=>v.slice(0,40));
+  if(tokens[0]==='join')return [wireCommand('join <name>')];
+  const options=COMMANDS.flatMap(c=>c.aliases.map(alias=>({c,alias,words:alias.split(' ')})));
+  const exact=options.filter(o=>o.words.every((w,i)=>tokens[i]===w)).sort((a,b)=>b.words.length-a.words.length)[0];
+  const family=options.filter(o=>o.words.length>1&&o.words[0]===tokens[0]);
+  // A subcommand typo is more informative than the bare query alias.
+  if(exact&&(exact.words.length>1||!family.length||!tokens[1]||Object.keys(exact.c.parameters).length))return [usage(exact.c,exact.alias)];
+  if(family.length){
+    const ordered=tokens[1]?family.sort((a,b)=>distance(tokens[1],a.words[1])-distance(tokens[1],b.words[1])):family;
+    return [...new Set(ordered.map(o=>usage(o.c,o.alias)))].slice(0,3);
+  }
+  if(exact)return [usage(exact.c,exact.alias)];
+  const intent:Record<string,string[]>={rob:['heist plan','mug','steal'],robbery:['heist plan','mug'],job:['jobs','apply','work'],hire:['apply','jobs'],heal:['hospital','hospital treat','use'],jail:['court','bail'],money:['bank','deposit','withdraw'],rank:['ranks','career'],mission:['hustle','gig'],missions:['hustle','gig'],traveling:['travel','map'],propertys:['properties'],realestate:['properties','property buy'],jon:['join'],signup:['join'],register:['join']};
+  const aliases=intent[tokens[0]];
+  if(aliases)return aliases.map(alias=>alias==='join'?wireCommand('join <name>'):usage(options.find(o=>o.alias===alias)!.c,alias));
+  const ranked=options.map(o=>({...o,score:distance(tokens[0]??'',o.words[0])})).filter(o=>o.score<=Math.min(3,Math.max(1,Math.floor((tokens[0]?.length??0)/3)))).sort((a,b)=>a.score-b.score||a.words.length-b.words.length);
+  const seen=new Set<string>();
+  const suggestions:string[]=[];
+  for(const o of ranked){if(seen.has(o.c.name))continue;seen.add(o.c.name);suggestions.push(usage(o.c,o.alias));if(suggestions.length===3)break;}
+  return suggestions.length?suggestions:[wireCommand('help full')];
 }

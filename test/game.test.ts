@@ -624,3 +624,27 @@ test('live catalogue updates commands and preserves edits on reseed',async()=>{
   assert.ok(live.MISSIONS.some(m=>m.boss==='Mama R.'));
   assert.equal(live.PROPERTIES.find(p=>p.key==='market-loft').price,777);
 });
+
+test('NPC memory persists across failed mugging, replay, talking and renames',async()=>{
+  await ok('rapport','?join Rapport',/Welcome/);
+  const player=await idOf('Rapport');
+  const npc=(await q(`SELECT c.id,c.name,c.district_id FROM characters c JOIN player_accounts a ON a.id=c.account_id
+    WHERE c.world_id=$1 AND a.is_npc AND c.status='active' AND c.health>=20 ORDER BY c.name LIMIT 1`,[world]))[0];
+  assert.ok(npc);
+  await set('Rapport','district_id',npc.district_id);
+  const safeName=npc.name.replaceAll('"','');
+  const request=uuid();
+  await ok('rapport','?mug '+safeName,/got away/,lose);
+  const memory=async()=>(await q('SELECT affinity,encounters,hostile_encounters FROM npc_relationships WHERE npc_character_id=$1 AND other_character_id=$2',[npc.id,player]))[0];
+  assert.deepEqual(await memory(),{affinity:-25,encounters:1,hostile_encounters:1});
+  const text='?talk '+safeName;
+  const first=await say('rapport',text,win,request);assert.match(first,/remember what you did/);
+  assert.equal(await say('rapport',text,win,request),first);
+  await say('rapport',text,win);
+  assert.deepEqual(await memory(),{affinity:-22,encounters:2,hostile_encounters:1});
+  await q('UPDATE characters SET name=$2 WHERE id=$1',[player,'Rapport Renamed']);
+  assert.deepEqual(await memory(),{affinity:-22,encounters:2,hostile_encounters:1});
+  await q("UPDATE npc_relationships SET last_talk_at=now()-interval '6 minutes' WHERE npc_character_id=$1 AND other_character_id=$2",[npc.id,player]);
+  await ok('rapport',text,/wary/);
+  assert.equal((await memory()).affinity,-19);
+});

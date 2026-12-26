@@ -119,3 +119,25 @@ tuning constants and event definitions in tables. The current schema does not
 allow arbitrary executable scripts in settings. Player wallets/banks, property
 deeds, employment, inventory and court/medical state stay protected transactional
 records, not editable game-settings fields.
+
+## NPC relationships (migration 015)
+
+`npc_relationships` records a directed NPC-to-character affinity, encounter
+counts, hostile encounters, last interaction and last credited conversation.
+The foreign keys refer to stable character IDs rather than nicknames.
+Affinity is bounded from -100 to 100. Current stance thresholds are enemy
+(-20 or below), wary (negative), neutral (zero), familiar (positive), friend
+(25 or above). Talking normally grants +3; a failed mugging still costs 25.
+
+The per-pair conversation cooldown is database-configurable and defaults to
+300 seconds. To change it for a chosen world only:
+
+```sql
+UPDATE worlds
+SET config = config || '{"npcTalkCooldownSeconds": 600}'::jsonb
+WHERE id = '<world-uuid>';
+```
+
+The migration preserves an existing setting. Back up and test on a disposable
+database first. Individual affinity deltas and stance thresholds remain
+engine rules, not editable catalogue fields.

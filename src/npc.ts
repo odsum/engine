@@ -1,5 +1,6 @@
 // Server-only city encounters. The tick already holds the world transaction lock.
 import { all, one, between, balance, transfer, npcPocket, wallet, emit, grantXp, system, type Character, type World } from './core.ts';
+import { affinityWeight, remember } from './relationships.ts';
 import { recordCrime, jail } from './handlers/crime.ts';
 
 export type NpcScope = { activeAccountIds?: string[]; activeCityIds?: string[]; simulateNpc?: boolean };
@@ -62,6 +63,7 @@ async function advanceResident(w:World, residents:Resident[], activeIds:string[]
     const candidates=await all(w.db,`SELECT c.*,a.is_npc FROM characters c JOIN player_accounts a ON a.id=c.account_id
       WHERE c.city_id=$1 AND c.district_id=$2 AND c.status='active' AND a.status='active' AND c.id<>$3
       AND ( (a.is_npc AND c.npc_role='criminal') OR (NOT a.is_npc AND c.id=ANY($4::uuid[])) )
+      AND NOT EXISTS(SELECT 1 FROM npc_relationships r WHERE r.npc_character_id=$3 AND r.other_character_id=c.id AND r.affinity<=-20)
       AND NOT EXISTS(SELECT 1 FROM organization_members m WHERE m.character_id=c.id AND (m.status IN ('active','invited') OR m.organization_id=$5))
       AND NOT EXISTS(SELECT 1 FROM police_officers o WHERE o.character_id=c.id AND o.status='active')
       ORDER BY c.id LIMIT 20`,[npc.city_id,npc.district_id,npc.id,activeIds,team.id]);
@@ -70,6 +72,7 @@ async function advanceResident(w:World, residents:Resident[], activeIds:string[]
     const result=await w.db.query(`INSERT INTO organization_members(organization_id,character_id,role_id,status)
       SELECT $1,$2,id,$3::text FROM organization_roles WHERE organization_id=$1 AND role_key='member' ON CONFLICT DO NOTHING`,[team.id,target.id,joined]);
     if(!result.rowCount)return;
+    if(target.is_npc)await remember(w,npc.id,target.id,'crew');
     if(target.is_npc)await emit(w,npc,'npc.crew.recruited',`🤝 ${target.name} joined ${team.name}.`,'public');
     else {
       await emit(w,target,'organization.invited',`✉️ ${npc.name} invites you to ${team.name}. ?crew join ${team.name}`);
@@ -119,9 +122,12 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
           WHERE l.world_id=$1 AND l.account_kind='wallet' AND l.character_id=ANY($2::uuid[])
           GROUP BY l.character_id`,[worldId,humans.map(h=>h.id)]) : [];
         const carried=new Map(balances.map(row=>[row.character_id,Number(row.cash)]));
+        const relations=await all(w.db,'SELECT other_character_id,affinity FROM npc_relationships WHERE npc_character_id=$1',[crook.id]);
+        const attitudes=new Map(relations.map(r=>[r.other_character_id,Number(r.affinity)]));
         const risk=(h:Resident)=>cashRisk(carried.get(h.id)??0);
+        const weight=(h:Resident)=>affinityWeight(attitudes.get(h.id)??0);
         const chance=playerTargetChance(w.config.npcPlayerTargetChance,Math.max(1,...humans.map(risk)));
-        const victim=w.rng()<chance&&humans.length ? weightedTarget(w.rng,humans,risk) : pick(w,npcVictims);
+        const victim=w.rng()<chance&&humans.length ? weightedTarget(w.rng,humans,h=>risk(h)*weight(h)) : weightedTarget(w.rng,npcVictims,weight);
         if(victim){
           const moved={...crook,district_id:victim.district_id};
           await w.db.query('UPDATE characters SET district_id=$2 WHERE id=$1',[crook.id,victim.district_id]);
@@ -136,6 +142,8 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
           }
           if(loss)await transfer(w,worldId,'npc.robbery',wallet(victim.id),wallet(crook.id),loss);
           const won=loss>0;
+          // The victim remembers the attack, without making the attacker's own aggression self-reinforcing.
+          if(victim.is_npc)await remember(w,victim.id,crook.id,'robbery');
           if(won)await grantXp(w,crook.id,12,1);
           await recordCrime(w,moved,'theft',won?'success':'failed',won?18:10,true,victim.id);
           await emit(w,moved,'npc.crime',`📰 ${crook.name} ${won?'robbed':'tried to rob'} ${victim.name}.`,'public');

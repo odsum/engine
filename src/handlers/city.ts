@@ -1,3 +1,4 @@
+import { relationship } from '../relationships.ts';
 import { jailStatus } from '../sentencing.ts';
 import { hospitalStatus } from '../hospital.ts';
 // Profile, travel, shops, bank.
@@ -40,11 +41,12 @@ export async function look(ctx: Ctx) {
   const district = await one(ctx.db, 'SELECT name, slug FROM districts WHERE id=$1', [c.district_id]);
   const places = await all(ctx.db, 'SELECT name FROM businesses WHERE district_id=$1 ORDER BY name', [c.district_id]);
   const people = await all(ctx.db,
-    `SELECT c.name, a.is_npc, j.title FROM characters c JOIN player_accounts a ON a.id=c.account_id
+    `SELECT c.name,c.level,a.is_npc,j.title,c.npc_role,c.npc_art_key,COALESCE(r.affinity,0) AS affinity FROM characters c JOIN player_accounts a ON a.id=c.account_id
      LEFT JOIN employment_records e ON e.character_id=c.id AND e.status='active'
      LEFT JOIN job_definitions j ON j.id=e.job_id
-     WHERE c.district_id=$1 AND c.id<>$2 AND c.status='active' ORDER BY a.is_npc, c.name LIMIT 20`, [c.district_id, c.id]);
-  return { district: district.name, districtSlug: district.slug, places: places.map((p) => p.name), people };
+     LEFT JOIN npc_relationships r ON r.npc_character_id=c.id AND r.other_character_id=$2
+     WHERE c.district_id=$1 AND c.id<>$2 AND c.status='active' AND a.status='active' ORDER BY a.is_npc,c.level DESC,c.name LIMIT 100`, [c.district_id, c.id]);
+  return { district: district.name, districtSlug: district.slug, places: places.map((p) => p.name), people:people.map(({affinity,...p})=>({...p,relationship:p.is_npc?relationship(affinity):undefined})) };
 }
 
 export async function travel(ctx: Ctx, p: Params) {
