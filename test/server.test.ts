@@ -203,3 +203,18 @@ test('browser panel end-to-end: live district, roster, local gigs, work, bank, j
     assert.ok(commands.includes('?hustle')&&commands.includes('?go '+destination.slug)&&commands.includes('?deposit 50'));
   }finally{await browser.close();}
 });
+
+test('catalogue requires a player seat, rejects bot tokens and scopes city content',async()=>{
+  const token=await claim('catalog_viewer');
+  const route=(room:string,t=token)=>call('/v1/rooms/'+room+'/catalog',t);
+  assert.equal((await route('alpha')).status,409);
+  await enter('alpha',token);
+  assert.equal((await route('bravo')).status,409);
+  assert.equal((await route('alpha','b'.repeat(32))).status,401);
+  const response=await route('alpha');
+  assert.equal(response.status,200);
+  assert.equal(response.body.catalog.CITY.name,'alpha');
+  assert.ok(response.body.catalog.NPCS.every((n:any)=>!Object.hasOwn(n,'account_id')));
+  assert.ok(response.body.catalog.ITEMS.some((n:any)=>n.key==='coffee'));
+  assert.equal((await call('/v1/rooms/alpha/catalog',token,{})).status,405);
+});

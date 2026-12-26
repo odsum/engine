@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {presentation} from '../src/presentation.ts';
+import {presentation as render} from '../src/presentation.ts';
+import * as fixture from '../src/content.ts';
+const presentation=(r:Parameters<typeof render>[0])=>render(r,fixture);
 test('stable district identity preserves renamed server display names',()=>{
   assert.deepEqual(presentation({success:true,action:'city.look',data:{districtSlug:'market',district:'Old Market'}}),{
     district:{slug:'market',name:'Old Market'},primary:{kind:'district',key:'market'},people:[]

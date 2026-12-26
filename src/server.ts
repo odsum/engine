@@ -1,3 +1,4 @@
+import { loadCatalog } from './catalog.ts';
 import { wireCommand } from './command-text.ts';
 // HTTP API for chat clients such as DayzView. Each player's client talks to it directly.
 // A room is a city, registered once by the first player to enter it. Players keep one character across cities,
@@ -283,12 +284,16 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       if (!ROOM.test(room)) throw new HttpError(400, 'bad room');
       return relay(req, room, bot[2]);
     }
-    const m = /^\/v1\/rooms\/([^/]+)\/(enter|commands|events|leave)$/.exec(url.pathname);
+    const m = /^\/v1\/rooms\/([^/]+)\/(enter|commands|events|leave|catalog)$/.exec(url.pathname);
     if (!m) throw new HttpError(404, 'not found');
     const user = await userOf(req);
     const room = decodeURIComponent(m[1]).toLowerCase(), action = m[2];
     if (!ROOM.test(room)) throw new HttpError(400, 'bad room');
     if(action!=='leave')assertPlayer(user);
+    if (req.method === 'GET' && action === 'catalog') {
+      const city=await here(user,room);
+      return {catalog:await loadCatalog(pool,worldId,city.city_id)};
+    }
     if (req.method === 'GET' && action === 'events') {
       const city = await here(user, room);
       const after = Number(url.searchParams.get('after') ?? 0);

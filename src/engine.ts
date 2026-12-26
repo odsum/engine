@@ -96,7 +96,16 @@ async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng, 
     if (cd) throw new GameError('COOLDOWN_ACTIVE', { retryAfterSeconds: cd.wait });
   }
 
-  const data = await command.handler({ db, config, rng, requestId: req.requestId ?? '', character, excludedAccounts }, params);
+  // Resolve shortcuts against the current city/world, never the shipped starter fixture.
+  const resolved={...params};
+  for(const key of ['district','item']){
+    if(typeof resolved[key]!=='string'||!/^\d+$/.test(resolved[key]))continue;
+    const row=(await db.query(key==='district'?'SELECT slug AS key FROM districts WHERE city_id=$1 AND shortcut=$2':'SELECT item_key AS key FROM items WHERE world_id=$1 AND shortcut=$2',
+      [key==='district'?character.city_id:character.world_id,Number(resolved[key])])).rows[0];
+    if(!row)throw new GameError(key==='district'?'UNKNOWN_PLACE':'ITEM_NOT_FOUND');
+    resolved[key]=row.key;
+  }
+  const data = await command.handler({ db, config, rng, requestId: req.requestId ?? '', character, excludedAccounts }, resolved);
   // Never extend recent activity for a background profile/look refresh, failed
   // command, or replay. Only actual game mutations make a player an NPC target.
   if (mutation) await db.query('UPDATE characters SET last_played_at=now() WHERE id=$1',[character.id]);

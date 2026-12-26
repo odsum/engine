@@ -2,7 +2,7 @@ import type { Config } from './config.ts';
 import { one, all, emit, balance, transfer, wallet, system, type World, type Character, type Ctx } from './core.ts';
 
 export const BAIL_FACTORS:Record<string,number>={market:1,downtown:1.2,docks:1.1,industrial:1.15};
-export const districtBail=(base:number,slug:string)=>Math.ceil(base*Math.round((BAIL_FACTORS[slug]??1)*100)/100);
+export const districtBail=(base:number,slug:string,percent?:number)=>Math.ceil(base*(percent??Math.round((BAIL_FACTORS[slug]??1)*100))/100);
 export const needsHearing=(caseType:string|null,stars:number,prior:number)=>caseType==='bank_robbery'||caseType==='fight'||(stars>=3&&prior>=1);
 export const conviction=(evidence:number,threshold:number)=>evidence>=threshold;
 
@@ -25,7 +25,7 @@ export async function jailStatus(w:World, characterId:string) {
   if(!j)return null;
   return {...j,bailAllowed:j.courtPhase!=='pending',bailCost:j.bailCost??Math.max(1,Math.ceil(j.sentenceSeconds/w.config.jailSecondsPerStar))*w.config.bailPerStar};
 }
-export async function court(ctx:Ctx){return {jail:await jailStatus(ctx,ctx.character.id),base:ctx.config.bailPerStar,block:ctx.config.jailSecondsPerStar,rates:Object.entries(BAIL_FACTORS).map(([slug])=>({slug,rate:districtBail(ctx.config.bailPerStar,slug)}))};}
+export async function court(ctx:Ctx){return {jail:await jailStatus(ctx,ctx.character.id),base:ctx.config.bailPerStar,block:ctx.config.jailSecondsPerStar,rates:(await all(ctx.db,'SELECT slug,bail_percent FROM districts WHERE city_id=$1 ORDER BY shortcut NULLS LAST,slug',[ctx.character.city_id])).map(d=>({slug:d.slug,rate:districtBail(ctx.config.bailPerStar,d.slug,d.bail_percent??100)}))};}
 
 // World lock is held by the caller. Release all expired records together;
 // a still-active record must prevent release of a character on a stale record.

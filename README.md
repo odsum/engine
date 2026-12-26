@@ -244,10 +244,43 @@ NPC and player police, wanted levels, jail and bail, crews and heists,
 weapon/equipment durability, licences, repairs and fictional item effects.
 Use `help` for current commands and syntax.
 
-Content defaults are in `src/content.ts`; balance defaults in `src/config.ts`.
-Each world's JSON `worlds.config` can override them. Seeding adds missing
-rows, but does not overwrite existing names, prices or customized inventory.
-Existing cities may therefore have different display names from the defaults.
+### PostgreSQL is the content authority (migration 014)
+
+The engine interprets rules, validates actions, and performs transactions. It no
+longer seeds or resolves the live catalogue from `src/content.ts`. That file
+is a historical fixture for tests and for generating the extension's offline
+art registry. It is not a settings file. `src/config.ts` supplies safe
+installation fallbacks and the settings type; persisted values in
+`worlds.config` override them. Migration 014 fills missing defaults for
+existing worlds without replacing existing overrides.
+
+| Configuration | Database authority | Scope |
+| --- | --- | --- |
+| Rules, prices of services, cooldowns, jail/hospital, training, gig slots, rent cap/resale | `worlds.config` (JSONB) | World |
+| Item keys, display names, shortcuts, base values, equipment effects | `items` | World |
+| Actual shop prices and stock | `business_inventory` | Shop |
+| District names, shortcuts, security, bail multiplier | `districts` | City |
+| Shops and bank definitions | `businesses`, `bank_locations` | City |
+| Careers, wages, level, skill and shift descriptions | `job_definitions` and its `config` | World |
+| NPC names, roles, artwork key and location | `characters` (NPC accounts only) | City |
+| Gig templates, contacts, rewards | `hustle_templates` | City via destination |
+| Academy availability, skill titles/order | `skill_definitions` | World |
+| Property types, prices, rent, unlock level | `property_definitions` | World |
+| Player-owned property/rent cursor | `property_deeds` | Player and city |
+| Initial layouts/content for new worlds and cities | `game_blueprints.payload` | Installation |
+
+New city provisioning clones the default blueprint from PostgreSQL and shared
+world definitions. Repeated seed/start calls skip already-provisioned cities:
+they do not restore removed stock or deleted records, override names, or re-arm
+NPCs. Changes to the blueprint affect future provisioning, not existing cities.
+World-level item and job changes apply across rooms in that world. Existing
+deeds keep their purchased price and rent snapshot. Disable properties instead
+of deleting them so existing owners can sell; existing active gigs retain
+their mission rewards. Newly issued offers use the latest template. Existing
+jobs remain available to current employees even if new applications are disabled.
+
+See [database settings](DATABASE_SETTINGS.md) for example edits, migration
+behavior and the proposed operator settings authorization boundary.
 
 ## 8. HTTP API and adapters
 
@@ -258,6 +291,7 @@ Existing cities may therefore have different display names from the defaults.
 | POST /v1/rooms/:room/enter | Enter/register a city (player token) |
 | POST /v1/rooms/:room/commands | Submit `{messageId,text}` (player token) |
 | GET /v1/rooms/:room/events?after=0 | Player-visible event cursor |
+| GET /v1/rooms/:room/catalog | Active player seat: read-only public city catalogue |
 | POST /v1/rooms/:room/leave | Release player presence |
 | POST /v1/rooms/:room/bot/authenticate | Verify room key using empty JSON |
 | POST /v1/rooms/:room/bot/start | Acquire lease with `{instance,operator}` |

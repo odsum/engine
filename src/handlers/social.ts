@@ -1,17 +1,16 @@
 import { renderCommandText } from '../command-text.ts';
 import { all, findHere, type Ctx, type Params } from '../core.ts';
-import { NPCS } from '../content.ts';
 import { GameError } from '../errors.ts';
 import { publicEventText } from '../relay-policy.ts';
 
 export async function talk(ctx:Ctx,p:Params) {
   const target=await findHere(ctx,p.target);
   if(!target.is_npc)throw new GameError('NPC_ONLY');
-  const npc=NPCS.find(n=>n.name===target.name);
+  const npc={role:target.npc_role};
   const offers=await all(ctx.db,`SELECT DISTINCT ON (t.id) m.code,t.title_template AS title,m.reward_minor AS reward
     FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
-    WHERE m.city_id=$1 AND m.status='available' AND m.expires_at>now() AND t.recommended_level<=$2 AND t.config->>'boss'=$3
-    ORDER BY t.id,m.code LIMIT 3`,[ctx.character.city_id,ctx.character.level,target.name]);
+    WHERE m.city_id=$1 AND m.status='available' AND m.expires_at>now() AND t.recommended_level<=$2 AND (t.boss_character_id=$4 OR (t.boss_character_id IS NULL AND t.config->>'boss'=$3))
+    ORDER BY t.id,m.code LIMIT 3`,[ctx.character.city_id,ctx.character.level,target.name,target.id]);
   const invitation=(await all(ctx.db,`SELECT o.name FROM organizations o JOIN organization_members m ON m.organization_id=o.id
     WHERE o.founder_character_id=$1 AND o.status='active' AND m.character_id=$2 AND m.status='invited' LIMIT 1`,[target.id,ctx.character.id]))[0];
   const hint=invitation?'I want you in '+invitation.name+'. [[crew]] join '+invitation.name:offers.length?'I have some gigs for you.': npc?.role==='police'?'Keep it clean. Police players can use [[cases]] and [[patrol]].':

@@ -1,6 +1,6 @@
 // City-scoped, opt-in competition. No purchases, wagering, streaks or random rewards.
 import { all, one, emit, grantXp, between, type Ctx, type World } from '../core.ts';
-import { careerSkill, isSkill, learn, skillProgress, type SkillKey } from '../skills.ts';
+import { learn, skillProgress } from '../skills.ts';
 import { GameError } from '../errors.ts';
 
 export const CHALLENGE_XP = 45;
@@ -22,22 +22,22 @@ export async function standings(w:Pick<World,'db'>,worldId:string,cityId:string,
     FROM characters c JOIN player_accounts a ON a.id=c.account_id
     WHERE c.world_id=$1 AND c.city_id=$2 AND ${eligible} AND c.experience>0 AND NOT(c.account_id=ANY($3::uuid[]))
     ORDER BY c.experience DESC,lower(c.name),c.id LIMIT 5`,[worldId,cityId,excludedAccounts]);
-  const leaders=await all(w.db,`SELECT DISTINCT ON (s.skill_key) s.skill_key,c.name,s.xp
-    FROM character_skills s JOIN characters c ON c.id=s.character_id JOIN player_accounts a ON a.id=c.account_id
+  const leaders=await all(w.db,`SELECT DISTINCT ON (s.skill_key) s.skill_key,c.name,s.xp,d.title
+    FROM character_skills s JOIN characters c ON c.id=s.character_id JOIN player_accounts a ON a.id=c.account_id JOIN skill_definitions d ON d.world_id=c.world_id AND d.skill_key=s.skill_key
     WHERE c.world_id=$1 AND c.city_id=$2 AND ${eligible} AND s.xp>0 AND NOT(c.account_id=ANY($3::uuid[]))
     ORDER BY s.skill_key,s.xp DESC,c.experience DESC,lower(c.name),c.id`,[worldId,cityId,excludedAccounts]);
   return {top:top.map((p,i)=>({name:p.name,level:p.level,xp:p.xp,job:p.job,rank:top.findIndex(r=>r.xp===p.xp)+1,title:p.xp===top[0].xp?'City Boss':rankTitle(p.level)})),
-    leaders:leaders.filter(p=>isSkill(p.skill_key)).map(p=>({name:p.name,skill:skillProgress(p.skill_key,p.xp)}))};
+    leaders:leaders.map(p=>({name:p.name,skill:skillProgress(p.skill_key,p.xp,p.title)}))};
 }
 export async function ranks(ctx:Ctx){return standings(ctx,ctx.character.world_id,ctx.character.city_id,ctx.excludedAccounts);}
 export async function career(ctx:Ctx){
   const job=await one(ctx.db,`SELECT j.job_key AS key,j.title FROM employment_records e JOIN job_definitions j ON j.id=e.job_id WHERE e.character_id=$1 AND e.status='active'`,[ctx.character.id]);
-  const records=await all(ctx.db,'SELECT skill_key,xp FROM character_skills WHERE character_id=$1 AND xp>0 ORDER BY xp DESC,skill_key LIMIT 5',[ctx.character.id]);
+  const records=await all(ctx.db,'SELECT s.skill_key,s.xp,d.title FROM character_skills s JOIN skill_definitions d ON d.world_id=$2 AND d.skill_key=s.skill_key WHERE s.character_id=$1 AND s.xp>0 ORDER BY s.xp DESC,s.skill_key LIMIT 5',[ctx.character.id,ctx.character.world_id]);
   const position=await one(ctx.db,`SELECT count(*)+1 AS rank FROM characters c JOIN player_accounts a ON a.id=c.account_id
     WHERE c.world_id=$1 AND c.city_id=$2 AND ${eligible} AND c.experience>$3 AND NOT(c.account_id=ANY($4::uuid[]))`,
     [ctx.character.world_id,ctx.character.city_id,ctx.character.experience,ctx.excludedAccounts??[]]);
   return {job:job?.title??null,level:ctx.character.level,xp:ctx.character.experience,rank:ctx.character.experience>0?position.rank:null,
-    title:rankTitle(ctx.character.level),skills:records.filter(r=>isSkill(r.skill_key)).map(r=>skillProgress(r.skill_key,r.xp))};
+    title:rankTitle(ctx.character.level),skills:records.map(r=>skillProgress(r.skill_key,r.xp,r.title))};
 }
 // Current window uses the DB clock. No countdown pressure: a new fixed-reward
 // opportunity is available every half hour and missed windows never cost anything.
@@ -68,8 +68,8 @@ export async function challenge(ctx:Ctx){
   // One reward per character per shared city window, including retries/concurrent commands.
   const claim=await ctx.db.query('INSERT INTO city_challenge_claims(challenge_id,character_id,window_start) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',[row.id,c.id,row.window_start]);
   if(!claim.rowCount)throw new GameError('CHALLENGE_DONE');
-  const job=await one(ctx.db,`SELECT j.job_key FROM employment_records e JOIN job_definitions j ON j.id=e.job_id WHERE e.character_id=$1 AND e.status='active'`,[c.id]);
-  const key:SkillKey=job?careerSkill(job.job_key):theme.skill;
+  const job=await one(ctx.db,`SELECT j.config FROM employment_records e JOIN job_definitions j ON j.id=e.job_id WHERE e.character_id=$1 AND e.status='active'`,[c.id]);
+  const key=job?(job.config?.skill??'service'):theme.skill;
   const skill=await learn(ctx,key,key===theme.skill?18:12);
   const xp=await grantXp(ctx,c.id,CHALLENGE_XP,1);
   await emit(ctx,c,'city.challenge.completed',`🏅 ${c.name} contributed to ${theme.title}`,'public');

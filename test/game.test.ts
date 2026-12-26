@@ -82,6 +82,7 @@ test('grower migration backfills existing city seed stock using stable IDs', asy
   await q(`DELETE FROM business_inventory WHERE item_id IN (SELECT id FROM items WHERE item_key='seeds')`);
   await q(`DELETE FROM items WHERE item_key='seeds'`);
   await pool.query(readFileSync(new URL('../db/006_grower_skills.sql',import.meta.url),'utf8'));
+  await pool.query(readFileSync(new URL('../db/014_database_catalog.sql',import.meta.url),'utf8'));
   const item=(await q(`SELECT id FROM items WHERE world_id=$1 AND item_key='seeds'`,[world]))[0];
   assert.equal(item.id,stableId(world,'item','seeds'));
   assert.equal((await q('SELECT quantity FROM business_inventory WHERE item_id=$1',[item.id]))[0].quantity,20);
@@ -376,7 +377,8 @@ test('living city migration is idempotent and backfills old worlds',async()=>{
   await q("DELETE FROM hustle_missions WHERE template_id IN (SELECT id FROM hustle_templates WHERE template_key='poster')");
   await q("DELETE FROM hustle_templates WHERE template_key='poster'");
   const migration=readFileSync(new URL('../db/007_living_city.sql',import.meta.url),'utf8');
-  await pool.query(migration);await pool.query(migration);await seed(pool);
+  await pool.query(migration);await pool.query(migration);
+  await pool.query(readFileSync(new URL('../db/014_database_catalog.sql',import.meta.url),'utf8'));await seed(pool);
   assert.equal((await q("SELECT id FROM job_definitions WHERE job_key='designer'"))[0].id,stableId(world,'job','designer'));
   assert.equal((await q("SELECT count(*) AS n FROM hustle_templates WHERE template_key='poster'"))[0].n,1);
   await tick(pool,world,{rng:lose,simulateNpc:false});
@@ -523,7 +525,7 @@ test('academy and property portfolio use existing XP and transactional bank ledg
   await reset();
   await ok('student','?join Student',/Welcome/);
   await fund('Student',2000);await set('Student','level',3);
-  await ok('student','?train creative',/downtown/);
+  await ok('student','?train creative',/downtown/i);
   await ok('student','?go 1',/Downtown/);
   const before=await money('Student');
   await ok('student','?train creative',/\+15 skill XP/);
@@ -594,4 +596,31 @@ test('serious cases defer fine and bail to hearing, weak evidence dismisses with
   assert.equal(await money('Defendant'),before-50);
   await ok('defendant','?bail',/bail/i);
   assert.equal(await money('Defendant'),before-200);
+});
+
+test('live catalogue updates commands and preserves edits on reseed',async()=>{
+  await reset();
+  await ok('catalog_test','?join CatalogTest',/Welcome/);
+  await q("UPDATE districts SET shortcut=99,name='New Downtown' WHERE world_id=$1 AND slug='downtown'",[world]);
+  await q("UPDATE items SET shortcut=98,name='New Espresso' WHERE world_id=$1 AND item_key='coffee'",[world]);
+  await q("UPDATE property_definitions SET price_minor=777 WHERE world_id=$1 AND property_key='market-loft'",[world]);
+  await q("UPDATE job_definitions SET base_pay_minor=88 WHERE world_id=$1 AND job_key='dj'",[world]);
+  await q("UPDATE skill_definitions SET academy_enabled=false WHERE world_id=$1 AND skill_key='creative'",[world]);
+  await q("UPDATE characters SET name='Mama R.' WHERE world_id=$1 AND name='Mama Rosalia'",[world]);
+  await seed(pool);
+  await ok('catalog_test','?map',/#99 · \?go 99/);
+  await ok('catalog_test','?shop',/New Espresso.*#98/);
+  await ok('catalog_test','?buy 98',/Bought 1×.*New Espresso/);
+  await ok('catalog_test','?properties',/777 bank/);
+  await ok('catalog_test','?jobs',/88/);
+  await ok('catalog_test','?talk Mama R.',/Mama R\./);
+  await ok('catalog_test','?go 99',/New Downtown/);
+  await ok('catalog_test','?train creative',/Unknown workshop/);
+  const {loadCatalog}=await import('../src/catalog.ts');
+  const city=(await q("SELECT city_id FROM characters WHERE id=$1",[await idOf('CatalogTest')]))[0].city_id;
+  const live=await loadCatalog(pool,world,city);
+  assert.equal(live.ITEMS.find(i=>i.key==='coffee').shortcut,98);
+  assert.equal(live.JOBS.find(i=>i.key==='dj').pay,88);
+  assert.ok(live.MISSIONS.some(m=>m.boss==='Mama R.'));
+  assert.equal(live.PROPERTIES.find(p=>p.key==='market-loft').price,777);
 });

@@ -1,4 +1,3 @@
-import { DISTRICTS, ITEMS } from './content.ts';
 import { wireCommand } from './command-text.ts';
 import * as power from './handlers/power.ts';
 import * as city from './handlers/city.ts';
@@ -70,8 +69,8 @@ export const COMMANDS: Command[] = [
   def('prices', 'street.prices', 'Street prices', 'query', street.prices),
   def('deal', 'street.deal', 'Sell on the street (dealers)', 'mutation', street.deal, { item: str, quantity: qty }),
   def('skills', 'skills.list', 'Your skill levels', 'query', skills),
-  def('academy', 'training.list', 'Community workshops downtown', 'query', training.academy),
-  def('train', 'training.train', 'Build a skill at a downtown workshop', 'mutation', training.train, { skill: str }, { cooldownKey: 'trainingCooldownSeconds' }),
+  def('academy', 'training.list', 'Community workshops', 'query', training.academy),
+  def('train', 'training.train', 'Build a skill at a workshop', 'mutation', training.train, { skill: str }, { cooldownKey: 'trainingCooldownSeconds' }),
   def('properties|property|estate', 'estate.list', 'Your property portfolio', 'query', estate.list),
   def('property buy', 'estate.buy', 'Purchase a local property unit using your bank balance', 'mutation', estate.buy, {property_id:num}),
   def('property collect', 'estate.collect', 'Collect earned rent into your bank', 'mutation', estate.collect),
@@ -166,11 +165,9 @@ export function parse(input: Input): Parsed {
   for (const [name, rule] of Object.entries(command.parameters)) {
     let v = raw[name];
     if(name==='district'||name==='item'){
-      const catalog=name==='district'?DISTRICTS:ITEMS;
       if((typeof v==='string'||typeof v==='number')&&/^\d+$/.test(String(v))){
-        const found=catalog.find(x=>x.shortcut===Number(v));
-        if(!found)throw new GameError(name==='district'?'UNKNOWN_PLACE':'ITEM_NOT_FOUND');
-        v='slug' in found?found.slug:found.key;
+        if(!Number.isSafeInteger(Number(v))||Number(v)<1||Number(v)>2147483647)throw new GameError(name==='district'?'UNKNOWN_PLACE':'ITEM_NOT_FOUND');
+        v=String(Number(v));
       }
     }
     if (v === undefined && rule.optional) continue;

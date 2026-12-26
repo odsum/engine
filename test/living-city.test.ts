@@ -81,11 +81,12 @@ test('more carried money increases target risk but keeps the player-target switc
 });
 
 test('stable numeric shortcuts and NPC ambitions',async()=>{
-  assert.equal(parse('?go 2').params.district,'market');
-  assert.deepEqual(parse('?buy 1 3').params,{item:'coffee',quantity:3});
+  assert.equal(parse('?go 2').params.district,'2');
+  assert.deepEqual(parse('?buy 1 3').params,{item:'1',quantity:3});
   assert.equal(parse('?gig 33').params.mission_id,33);
-  assert.equal(parse({action:'item.use',parameters:{item:4}}).params.item,'medkit');
-  assert.throws(()=>parse('?go 999'));
+  assert.equal(parse({action:'item.use',parameters:{item:4}}).params.item,'4');
+  assert.equal(parse('?go 999').params.district,'999'); // catalogue validation happens in the transaction
+  assert.throws(()=>parse('?go 0'));
   const {npcGoal}=await import('../src/npc.ts');
   assert.equal(npcGoal('criminal',2,500,false,500),'build');
   assert.equal(npcGoal('criminal',3,500,false,500),'found');

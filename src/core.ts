@@ -3,7 +3,7 @@ import { requiredXp, type Config } from './config.ts';
 import { GameError } from './errors.ts';
 
 export type Character = {
-  id: string; name: string; world_id: string; city_id: string; district_id: string;
+  id: string; name: string; world_id: string; city_id: string; district_id: string; npc_role?:string;
   status: string; level: number; experience: number; reputation: number; health: number; max_health: number;
 };
 export type Rng = () => number; // [0,1). Server side only; injectable for tests.

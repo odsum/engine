@@ -1,6 +1,8 @@
 import { renderCommandText, displayCommandText, WIRE_PREFIX } from './command-text.ts';
 import type { Result } from './engine.ts';
-import { BUSINESSES, DISTRICTS, ITEMS, JOBS, MISSIONS, NPCS } from './content.ts';
+import {EMPTY_CATALOG,type Catalog} from './catalog.ts';
+export const toJson = (r: Result) => JSON.stringify(r);
+function renderers({BUSINESSES,DISTRICTS,ITEMS,JOBS,MISSIONS,NPCS}:Catalog){
 
 const findEmoji = (list: any[], fields: string[], value: string) => {
   const normalized = String(value).trim().toLowerCase();
@@ -18,7 +20,6 @@ const withEmoji = (emoji: string | undefined, word: string) => emoji ? `${emoji}
 const withListEmojis = (values: string[], emojiFor: (value: string) => string | undefined) =>
   values.map((value) => withEmoji(emojiFor(value), value)).join(', ');
 
-export const toJson = (r: Result) => JSON.stringify(r);
 const up = (d: any) => (d.levelledUp ? `\n⬆️ You reached level ${d.level}` : '');
 const skillLine=(s:any)=>s.name+' Lv '+s.level+' · '+s.xp+' XP'+(s.nextAt===null?' · Max level':' / '+s.nextAt+' next');
 const rows = (title: string, list: any[], line: (x: any) => string, empty: string) =>
@@ -60,13 +61,13 @@ const OK: Record<string, (d: any) => string> = {
   'street.prices': (d) => rows('📈 Street prices (yours first)', d.prices, (x) => `${x.district}: ${withEmoji(itemEmoji(x.item), x.item)} 💵 ${x.price} · wants ${x.demand}`, '📈 No market yet'),
   'street.deal': (d) => `🤝 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.total}${d.bonus?' · +'+d.bonus+'% skill bonus':''}${d.skill?'\n'+skillLine(d.skill):''}${up(d)}`,
   'skills.list': (d) => rows('⭐ Career skills',d.skills,skillLine,'No skills'),
-  'training.list': (d) => [`🎓 City Academy · Downtown · ${d.cost} per session · +${d.gain} skill XP`,d.here?'Choose a workshop:':'[[go]] 1 to attend workshops',...d.courses.map((s:any)=>`${skillLine(s)} · ${s.nextAt===null?'Certified':`[[train]] ${s.key}`}`)].join('\n'),
+  'training.list': (d) => [`🎓 City Academy · ${d.district??"Downtown"} · ${d.cost} per session · +${d.gain} skill XP`,d.here?'Choose a workshop:':((d.travelCode??(d.district===undefined?districtCode('downtown'):null))?'[[go]] '+(d.travelCode??districtCode('downtown'))+' to attend workshops':'Check [[map]] for the academy'),...d.courses.map((s:any)=>`${skillLine(s)} · ${s.nextAt===null?'Certified':`[[train]] ${s.key}`}`)].join('\n'),
   'training.train': (d) => `🎓 Workshop complete · +${d.gain} skill XP · ${d.cost} paid\n${skillLine(d.skill)}${d.skill.nextAt===null?' · Certified!':''}`,
   'estate.list': (d) => [`🏙️ Property portfolio · ${d.rentPerHour}/hour · ${d.pending} ready`,...d.properties.map((p:any)=>`#${p.id} ${p.name} · ${p.districtName} · ${p.owned?`Owned · ${p.rent}/h · ${p.pending} rent ready · [[property]] sell ${p.id}`:`${p.price} bank · Lv ${p.level} · ${p.rent}/h · [[property]] buy ${p.id}`}`),`[[property]] collect · Rent stores ${d.cap} hours maximum`].join('\n'),
   'estate.buy': (d) => `🏠 Purchased ${d.name} · ${d.cost} from bank · ${d.rent}/hour rent`,
   'estate.collect': (d) => d.total?`🏠 Rent collected · +${d.total} to bank`:'🏠 No rent ready yet. Check [[properties]].',
   'estate.sell': (d) => `🏠 Sold ${d.name} · +${d.price} to bank${d.rent?' · '+d.rent+' rent collected':''}`,
-  'hospital.status': (d) => d.stay?`🏥 Hospital: ${d.stay.remainingSeconds}s left · ${d.stay.reason==='shot'?'Gunshot':'Knockout'}${d.stay.treatment_used?' · Treatment already used':' · [[treat]] 21 or [[treat]] 4 once'}`:'🏥 Not hospitalized.',
+  'hospital.status': (d) => d.stay?`🏥 Hospital: ${d.stay.remainingSeconds}s left · ${d.stay.reason==='shot'?'Gunshot':'Knockout'}${d.stay.treatment_used?' · Treatment already used':` · [[treat]] ${itemCode('clinic-wrap')} or [[treat]] ${itemCode('medkit')} once`}`:'🏥 Not hospitalized.',
   'hospital.treat': (d) => `🏥 Used ${d.item} · ${d.remainingSeconds?d.remainingSeconds+'s recovery left':'Recovered and discharged'}`,
   'police.court': (d) => d.jail?jailLine(d.jail)+(d.jail.courtPhase==='pending'?' · Hearing is automatic':' · [[bail]] to leave early'):['⚖️ No active jail or court record.',...(d.rates?['Bail per '+d.block+'s of sentence:',...d.rates.map((r:any)=>r.slug+': '+r.rate)]:[])].join('\n'),
   'grow.list': (d) => [`🌱 Grow plots ${d.plots.length}/${d.capacity} · ${skillLine(d.skill)}`,...(d.enabled?[]:['Production disabled']),...d.plots.map((p:any)=>`#${p.code} ${p.wait?'⏳ '+p.wait+'s':'✅ Ready'} · ${p.city} / ${p.district} · ${p.yield_units}× Kush${p.here?' · here':''}`),...(d.enabled&&!d.plots.length?['At the dealer shop: [[grow]] start 1']:[]), d.enabled?'[[harvest]] <plot> · [[grow]] abandon <plot>':'[[grow]] abandon <plot>'].join('\n'),
@@ -112,6 +113,9 @@ const OK: Record<string, (d: any) => string> = {
   'crew.withdraw': (d) => `💸 Took ${d.amount} from ${d.name}`,
 };
 
+return OK;
+}
+
 const ERRORS: Record<string, string> = {
   COUNCILLORS_ONLY: '🏛️ Become a City Councillor first: [[apply]] politician', ALREADY_CAMPAIGNING: '🗳️ You are already on this ballot.',
   CANDIDATE_NOT_FOUND: '🗳️ No eligible candidate by that name. See [[election]]', SELF_VOTE: '🗳️ Vote for another candidate.', ALREADY_VOTED: '🗳️ You already voted this round.',
@@ -146,11 +150,12 @@ const ERRORS: Record<string, string> = {
   PLAYER_NOT_FOUND: '🔍 No such player', NO_INVITE: '✉️ No invite from that crew', INTERNAL_ERROR: '🛠️ Something went wrong',
   NO_ACADEMY_HERE:'🎓 Workshops are downtown. [[go]] 1', UNKNOWN_COURSE:'🎓 Unknown workshop. [[academy]]',SKILL_MASTERED:'🎓 Already certified in this skill',
   UNKNOWN_PROPERTY:'🏠 Unknown property. [[properties]]',PROPERTY_OWNED:'🏠 You already own a unit of this type in this city',PROPERTY_NOT_OWNED:'🏠 You do not own that property here',
-  NOT_IN_HOSPITAL:'🏥 You are not hospitalized',TREATMENT_USED:'🏥 Treatment already used during this stay',NOT_MEDICAL_ITEM:'🏥 Use Clinic Dressing (#21) or Trauma Kit (#4)',
+  NOT_IN_HOSPITAL:'🏥 You are not hospitalized',TREATMENT_USED:'🏥 Treatment already used during this stay',NOT_MEDICAL_ITEM:'🏥 Use a medical treatment item',
 };
 
-export function toText(r: Result, prefix = WIRE_PREFIX): string {
-  if (r.success) return renderCommandText(displayCommandText(OK[r.action](r.data),prefix),prefix);
+export function toText(r: Result, prefix = WIRE_PREFIX,catalog:Catalog=EMPTY_CATALOG): string {
+  if (r.success) return renderCommandText(displayCommandText(renderers(catalog)[r.action](r.data),prefix),prefix);
+  if(r.error.code==='NO_ACADEMY_HERE'&&r.error.details.district)return renderCommandText('🎓 Workshops are in '+r.error.details.district+(r.error.details.travelCode?'. [[go]] '+r.error.details.travelCode:''),prefix);
   if(r.error.code==='GIG_WRONG_DISTRICT'){
     const {boss,district,slug}=r.error.details;
     return renderCommandText(`📍 Meet ${boss} in ${district}. [[go]] ${slug} then try your gig again.`,prefix);

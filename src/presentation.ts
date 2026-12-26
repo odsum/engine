@@ -1,6 +1,6 @@
 // Optional presentation hints for clients. No paths, URLs, tokens or hidden game state.
 import type { Result } from './engine.ts';
-import { BUSINESSES, DISTRICTS, ITEMS, JOBS, MISSIONS, NPCS } from './content.ts';
+import {EMPTY_CATALOG,type Catalog} from './catalog.ts';
 
 type Kind = 'district' | 'item' | 'business' | 'npc' | 'job' | 'mission';
 type Ref = { kind: Kind; key: string };
@@ -10,15 +10,16 @@ export type Visual = { district?: { slug: string; name: string }; primary?: Ref;
   nearbyGigs?: {name:string;slug:string;count:number}[];
   goods?: { key: string; name: string; shop: string; shopKey?: string; price: number; stock: number }[] };
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const find = (kind: Kind, value: unknown): Ref | undefined => {
+const findRef = ({BUSINESSES,DISTRICTS,ITEMS,JOBS,MISSIONS,NPCS}:Catalog,kind: Kind, value: unknown): Ref | undefined => {
   if (typeof value !== 'string') return;
   const v = value.trim().toLowerCase();
   const list = { district: DISTRICTS, item: ITEMS, business: BUSINESSES, npc: NPCS, job: JOBS, mission: MISSIONS }[kind] as any[];
   const row = list.find(e => [e.key, e.slug, e.name, e.title].some(x => typeof x === 'string' && x.toLowerCase() === v));
-  return row ? { kind, key: kind === 'npc' ? slug(row.name) : row.key ?? row.slug } : undefined;
+  return row ? { kind, key: kind === 'npc' ? (row.artKey??slug(row.name)) : row.key ?? row.slug } : undefined;
 };
-export function presentation(r: Result): Visual | undefined {
+export function presentation(r: Result,catalog:Catalog=EMPTY_CATALOG): Visual | undefined {
   if (!r.success) return;
+  const find=(kind:Kind,value:unknown)=>findRef(catalog,kind,value);
   const d = r.data ?? {};
   const v: Visual = {};
   if (r.action === 'city.look' || r.action === 'city.travel' || (r.action==='police.patrol'&&d.arrested)) {

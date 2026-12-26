@@ -8,6 +8,7 @@ import { presentation, type Visual } from './presentation.ts';
 import { stableId } from './seed.ts';
 import { transfer, system, wallet, type World } from './core.ts';
 import { DEFAULTS } from './config.ts';
+import { loadCatalog, EMPTY_CATALOG } from './catalog.ts';
 
 export type Message = {
   provider: string;  // e.g. "discord"
@@ -57,5 +58,8 @@ export async function handleMessage(pool: pg.Pool, worldId: string, m: Message, 
   const who = (await pool.query('SELECT account_id FROM platform_identities WHERE provider=$1 AND provider_user_id=$2', [m.provider, m.userId])).rows[0];
   if (!who) return { text: renderCommandText('👤 No character yet. [[join]] <name>'), private: false, action: 'player.join', ok: false };
   const result = await execute(pool, { accountId: who.account_id, worldId, input: m.text, requestId: stableId(m.provider, m.messageId) }, options);
-  return { text: toText(result), private: (!!result.action&&PRIVATE.has(result.action)) || (result.success&&result.action==='shop.buy'&&result.data.key==='seeds'), action: result.action ?? 'help.unknown', ok: result.success, ...(!result.success?{errorCode:result.error.code}:{}), visual: presentation(result) };
+  const cityId=options.cityId??(await pool.query('SELECT city_id FROM characters WHERE account_id=$1 AND world_id=$2',[who.account_id,worldId])).rows[0]?.city_id;
+  // Rendering metadata is optional; a committed command must still receive its reply.
+  const catalog=cityId?await loadCatalog(pool,worldId,cityId).catch(e=>{console.warn('Catalogue unavailable',e.message);return EMPTY_CATALOG;}):EMPTY_CATALOG;
+  return { text: toText(result,undefined,catalog), private: (!!result.action&&PRIVATE.has(result.action)) || (result.success&&result.action==='shop.buy'&&result.data.key==='seeds'), action: result.action ?? 'help.unknown', ok: result.success, ...(!result.success?{errorCode:result.error.code}:{}), visual: presentation(result,catalog) };
 }

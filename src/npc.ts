@@ -1,10 +1,9 @@
 // Server-only city encounters. The tick already holds the world transaction lock.
 import { all, one, between, balance, transfer, npcPocket, wallet, emit, grantXp, system, type Character, type World } from './core.ts';
-import { NPCS } from './content.ts';
 import { recordCrime, jail } from './handlers/crime.ts';
 
 export type NpcScope = { activeAccountIds?: string[]; activeCityIds?: string[]; simulateNpc?: boolean };
-type Resident = Character & { account_id:string; is_npc:boolean; security_rating:number; last_played_at:Date|null };
+type Resident = Character & { account_id:string; is_npc:boolean; security_rating:number; last_played_at:Date|null; npc_role?:string };
 const pick = <T>(w:World, list:T[]):T|undefined => list.length ? list[between(w.rng,0,list.length-1)] : undefined;
 export function npcLoot(cash:number, cap:number, percent:number) {
   return Math.max(0,Math.min(cash,Math.max(0,Math.floor(cap)),Math.floor(cash*Math.max(0,Math.min(100,percent))/100)));
@@ -33,13 +32,13 @@ export function npcGoal(role:string, level:number, cash:number, crew:boolean, cr
 async function advanceResident(w:World, residents:Resident[], activeIds:string[]){
   if(w.rng()>=.55)return;
   const npcs=residents.filter(r=>r.is_npc);
-  const npc=weightedTarget(w.rng,npcs,r=>NPCS.some(n=>n.name===r.name&&n.role==='criminal')?3:1);if(!npc)return;
-  const definition=NPCS.find(n=>n.name===npc.name);if(!definition)return;
+  const npc=weightedTarget(w.rng,npcs,r=>r.npc_role==='criminal'?3:1);if(!npc)return;
+  const role=npc.npc_role??'resident';
   const team=await one(w.db,`SELECT o.id,o.name,r.role_key AS role FROM organization_members m
     JOIN organizations o ON o.id=m.organization_id JOIN organization_roles r ON r.id=m.role_id
     WHERE m.character_id=$1 AND m.status='active' AND o.status='active' LIMIT 1`,[npc.id]);
   const cash=await npcPocket(w,npc);
-  const goal=npcGoal(definition.role,npc.level,cash,!!team,w.config.crewCreateCost);
+  const goal=npcGoal(role,npc.level,cash,!!team,w.config.crewCreateCost);
   if(goal==='found'){
     // NPC names are replicated across cities; avoid collisions without resetting crews.
     const base=npc.name.replace(/[^a-z0-9 ]/gi,'').split(' ').filter(Boolean).at(-1)||'Street';
@@ -62,10 +61,10 @@ async function advanceResident(w:World, residents:Resident[], activeIds:string[]
     if(count.n>=6)return;
     const candidates=await all(w.db,`SELECT c.*,a.is_npc FROM characters c JOIN player_accounts a ON a.id=c.account_id
       WHERE c.city_id=$1 AND c.district_id=$2 AND c.status='active' AND a.status='active' AND c.id<>$3
-      AND ( (a.is_npc AND c.name=ANY($4::text[])) OR (NOT a.is_npc AND c.id=ANY($5::uuid[])) )
-      AND NOT EXISTS(SELECT 1 FROM organization_members m WHERE m.character_id=c.id AND (m.status IN ('active','invited') OR m.organization_id=$6))
+      AND ( (a.is_npc AND c.npc_role='criminal') OR (NOT a.is_npc AND c.id=ANY($4::uuid[])) )
+      AND NOT EXISTS(SELECT 1 FROM organization_members m WHERE m.character_id=c.id AND (m.status IN ('active','invited') OR m.organization_id=$5))
       AND NOT EXISTS(SELECT 1 FROM police_officers o WHERE o.character_id=c.id AND o.status='active')
-      ORDER BY c.id LIMIT 20`,[npc.city_id,npc.district_id,npc.id,NPCS.filter(n=>n.role==='criminal').map(n=>n.name),activeIds,team.id]);
+      ORDER BY c.id LIMIT 20`,[npc.city_id,npc.district_id,npc.id,activeIds,team.id]);
     const target=pick(w,candidates);if(!target)return;
     const joined=target.is_npc?'active':'invited';
     const result=await w.db.query(`INSERT INTO organization_members(organization_id,character_id,role_id,status)
@@ -80,8 +79,8 @@ async function advanceResident(w:World, residents:Resident[], activeIds:string[]
   }
   // Build savings and reputation gradually; routine work doesn't spam news.
   if(cash<Math.max(1000,w.config.crewCreateCost+100))
-    await transfer(w,npc.world_id,'npc.earnings',system('npc_work'),wallet(npc.id),definition.role==='criminal'?between(w.rng,24,42):between(w.rng,12,28));
-  if(npc.experience<100000)await grantXp(w,npc.id,definition.role==='criminal'?12:8,1);
+    await transfer(w,npc.world_id,'npc.earnings',system('npc_work'),wallet(npc.id),role==='criminal'?between(w.rng,24,42):between(w.rng,12,28));
+  if(npc.experience<100000)await grantXp(w,npc.id,role==='criminal'?12:8,1);
 }
 
 export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
@@ -89,13 +88,12 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
   // One encounter cycle per active city even if a second tick starts or a room registers.
   const cities=await all(w.db,`SELECT id FROM cities WHERE world_id=$1 AND (npc_next_at IS NULL OR npc_next_at<=now())
     AND ($2::uuid[] IS NULL OR id=ANY($2)) ORDER BY id`,[worldId,scope.activeCityIds??null]);
-  const names=NPCS.filter(n=>n.role==='criminal').map(n=>n.name);
   for(const city of cities){
     await w.db.query('UPDATE cities SET npc_next_at=now()+make_interval(secs=>$2) WHERE id=$1',[city.id,Math.max(1,w.config.npcCycleSeconds)]);
     const residents:Resident[]=await all(w.db,`SELECT c.*,a.is_npc,d.security_rating FROM characters c JOIN player_accounts a ON a.id=c.account_id
       JOIN districts d ON d.id=c.district_id WHERE c.world_id=$1 AND c.city_id=$2 AND c.status='active' AND a.status='active'
       ORDER BY c.id`,[worldId,city.id]);
-    const crooks=residents.filter(c=>c.is_npc&&names.includes(c.name));
+    const crooks=residents.filter(c=>c.is_npc&&c.npc_role==='criminal');
     const activity=await all(w.db,`SELECT c.id,
       c.created_at<=now()-make_interval(secs=>$5)
       AND NOT EXISTS(SELECT 1 FROM cooldowns cd WHERE cd.character_id=c.id AND cd.action_key='npc.victim' AND cd.available_at>now())
@@ -114,7 +112,7 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
       if(open.n<2){
         // Prefer NPC-on-NPC encounters; only a recently active, unprotected
         // player can be targeted. Movement is within this fictional city.
-        const npcVictims=residents.filter(c=>c.is_npc&&c.id!==crook.id&&!names.includes(c.name)&&!NPCS.some(n=>n.name===c.name&&n.role==='police'));
+        const npcVictims=residents.filter(c=>c.is_npc&&c.id!==crook.id&&c.npc_role!=='criminal'&&c.npc_role!=='police');
         const humans=residents.filter(c=>eligibleIds.has(c.id));
         const balances=humans.length&&w.config.npcPlayerTargetChance>0 ? await all(w.db,`SELECT l.character_id,COALESCE(SUM(e.amount_minor),0)::bigint AS cash
           FROM ledger_accounts l LEFT JOIN transaction_entries e ON e.ledger_account_id=l.id
@@ -155,7 +153,7 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
     if(w.rng()>=w.config.npcArrestChance)continue;
     const officer=await one(w.db,`SELECT o.id,c.id AS character_id,c.name FROM police_officers o JOIN characters c ON c.id=o.character_id
       JOIN player_accounts a ON a.id=c.account_id JOIN police_departments d ON d.id=o.department_id
-      WHERE d.city_id=$1 AND c.city_id=$1 AND c.status='active' AND a.is_npc AND a.status='active' AND o.status='active'
+      WHERE d.city_id=$1 AND c.city_id=$1 AND c.status='active' AND a.is_npc AND c.npc_role='police' AND a.status='active' AND o.status='active'
       ORDER BY c.id LIMIT 1`,[city.id]);
     if(!officer)continue;
     const suspects=await all(w.db,`SELECT c.*,a.is_npc,COALESCE(ws.wanted_stars,0) AS wanted,k.case_id,k.suspicion_score
@@ -165,10 +163,10 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
         WHERE s.character_id=c.id AND pc.city_id=c.city_id AND pc.status IN ('open','active') AND s.status<>'cleared' AND pc.opened_at<=now()-interval '60 seconds'
         ORDER BY s.suspicion_score DESC,s.case_id LIMIT 1) k ON true
       WHERE c.world_id=$1 AND c.city_id=$2 AND c.status='active' AND a.status='active'
-      AND ( (a.is_npc AND c.name=ANY($3)) OR (NOT a.is_npc AND c.id=ANY($4::uuid[])) )
+      AND ( (a.is_npc AND c.npc_role='criminal') OR (NOT a.is_npc AND c.id=ANY($3::uuid[])) )
       AND (COALESCE(ws.wanted_stars,0)>=3 OR k.case_id IS NOT NULL)
       ORDER BY (COALESCE(ws.wanted_stars,0)>=3) DESC,a.is_npc DESC,k.suspicion_score DESC NULLS LAST,c.id LIMIT 1`,
-      [worldId,city.id,names,activeIds]);
+      [worldId,city.id,activeIds]);
     const suspect=suspects[0];
     if(!suspect)continue;
     await w.db.query('UPDATE characters SET district_id=$2 WHERE id=$1',[officer.character_id,suspect.district_id]);

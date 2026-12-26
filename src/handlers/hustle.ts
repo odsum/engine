@@ -2,34 +2,35 @@ import { GameError } from '../errors.ts';
 import { one, all, emit, addHeat, removeItem, transfer, system, wallet, grantXp, isOfficer, type Ctx, type Params } from '../core.ts';
 import { effect } from '../gear.ts';
 import { buy } from './city.ts';
-import { isSkill, learn } from '../skills.ts';
-import { GIG_CONTACTS, DISTRICT_GIG_LIMIT } from '../gig-board.ts';
+import { learn } from '../skills.ts';
+import { GIG_CONTACTS } from '../gig-board.ts';
 
 export async function list(ctx: Ctx) {
   const c = ctx.character;
   const here = await one(ctx.db,'SELECT name,slug FROM districts WHERE id=$1',[c.district_id]);
   const rows = await all(ctx.db,
     `WITH contacts AS (${GIG_CONTACTS})
-     SELECT m.code, t.title_template AS title, t.config->>'boss' AS boss, i.name AS item, m.required_quantity AS quantity,
+     SELECT m.code, t.title_template AS title, COALESCE(n.name,t.config->>'boss') AS boss, i.name AS item, m.required_quantity AS quantity,
             d.name AS "dropAt", d.slug AS "dropSlug", b.name AS "dropPlace", m.reward_minor AS reward, m.xp_reward AS xp,
             m.status,t.config->>'skill' AS skill,g.district AS "bossDistrict",g.district_slug AS "bossSlug",
             COALESCE(g.district_id=$5,false) AS here
      FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
      LEFT JOIN contacts g ON g.template_id=t.id AND g.city_id=m.city_id
+     LEFT JOIN characters n ON n.id=t.boss_character_id AND n.city_id=m.city_id AND n.world_id=m.world_id
      LEFT JOIN items i ON i.id=m.item_id LEFT JOIN businesses b ON b.id=m.target_business_id
      LEFT JOIN districts d ON d.id=b.district_id
      WHERE m.world_id=$1 AND m.city_id=$2 AND (
        (m.status='available' AND m.expires_at>clock_timestamp() AND t.recommended_level <= $3 AND g.district_id=$5)
        OR (m.assigned_character_id=$4 AND m.status IN ('accepted','in_progress') AND m.deadline_at>clock_timestamp()))
      ORDER BY (m.status='available'),t.recommended_level,m.code LIMIT $6::int`,
-     [c.world_id,c.city_id,c.level,c.id,c.district_id,DISTRICT_GIG_LIMIT+ctx.config.maxActiveMissions]);
-  const missions=[...rows.filter(m=>m.status!=='available'),...rows.filter(m=>m.status==='available').slice(0,DISTRICT_GIG_LIMIT)];
+     [c.world_id,c.city_id,c.level,c.id,c.district_id,ctx.config.districtGigLimit+ctx.config.maxActiveMissions]);
+  const missions=[...rows.filter(m=>m.status!=='available'),...rows.filter(m=>m.status==='available').slice(0,ctx.config.districtGigLimit)];
   const nearby=await all(ctx.db,`WITH contacts AS (${GIG_CONTACTS})
-    SELECT g.district AS name,g.district_slug AS slug,LEAST(count(*),3)::int AS count
+    SELECT g.district AS name,g.district_slug AS slug,LEAST(count(*),$4::int)::int AS count
     FROM contacts g JOIN hustle_missions m ON m.template_id=g.template_id AND m.city_id=g.city_id
     WHERE g.city_id=$1 AND g.district_id<>$2 AND g.recommended_level<=$3
       AND m.status='available' AND m.expires_at>clock_timestamp()
-    GROUP BY g.district,g.district_slug ORDER BY g.district`,[c.city_id,c.district_id,c.level]);
+    GROUP BY g.district,g.district_slug ORDER BY g.district`,[c.city_id,c.district_id,c.level,ctx.config.districtGigLimit]);
   return {missions,district:here?.name,districtSlug:here?.slug,nearby};
 }
 
@@ -37,7 +38,7 @@ async function lock(ctx: Ctx, code: number) {
   const m = await one(ctx.db,
     `WITH contacts AS (${GIG_CONTACTS})
      SELECT m.*, t.recommended_level, t.time_limit_seconds, t.config AS template, b.district_id AS target_district,
-            g.district_id AS boss_district,g.district AS boss_name,g.district_slug AS boss_slug,
+            g.district_id AS boss_district,g.district AS boss_name,g.district_slug AS boss_slug,g.boss_name AS contact_name,
             m.expires_at <= clock_timestamp() AS offer_expired, m.deadline_at <= clock_timestamp() AS past_deadline
      FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
      LEFT JOIN businesses b ON b.id=m.target_business_id
@@ -50,7 +51,7 @@ async function lock(ctx: Ctx, code: number) {
 
 function requireContact(c:Ctx['character'],m:any){
   if(!m.boss_district)throw new GameError('GIG_CONTACT_UNAVAILABLE');
-  if(m.boss_district!==c.district_id)throw new GameError('GIG_WRONG_DISTRICT',{district:m.boss_name,slug:m.boss_slug,boss:m.template.boss});
+  if(m.boss_district!==c.district_id)throw new GameError('GIG_WRONG_DISTRICT',{district:m.boss_name,slug:m.boss_slug,boss:m.contact_name??m.template.boss});
 }
 
 export async function accept(ctx: Ctx, p: Params) {
@@ -99,7 +100,7 @@ export async function complete(ctx: Ctx, p: Params) {
   const xp = await grantXp(ctx, c.id, gained, m.reputation_reward);
   if (m.template.heat) await addHeat(ctx, c, m.template.heat);
   await emit(ctx, c, 'hustle.mission.completed', `🎉 ${c.name} finished a hustle`, 'public', { code: m.code });
-  const skill=await learn(ctx,isSkill(m.template.skill)?m.template.skill:m.template.heat?'street_trade':'logistics',ctx.config.careerSkillXp);
+  const skill=await learn(ctx,(m.template.skill&&await one(ctx.db,'SELECT 1 FROM skill_definitions WHERE world_id=$1 AND skill_key=$2',[ctx.character.world_id,m.template.skill]))?m.template.skill:m.template.heat?'street_trade':'logistics',ctx.config.careerSkillXp);
   return { code: m.code, reward: m.reward_minor, xp: gained, skill, ...xp };
 }
 

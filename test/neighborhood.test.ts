@@ -9,12 +9,13 @@ import {rentWindow} from '../src/handlers/estate.ts';
 import {districtBail,needsHearing,conviction} from '../src/sentencing.ts';
 import {injuryReason} from '../src/hospital.ts';
 import {toText} from '../src/format.ts';
+import * as fixture from '../src/content.ts';
 import {canUsePublicTransport} from '../src/relay-policy.ts';
 
 test('stable numbered property, gear and recovery commands are private and parse consistently',()=>{
   assert.equal(new Set(ITEMS.map(i=>i.shortcut)).size,ITEMS.length);
   assert.equal(new Set(PROPERTIES.map(i=>i.id)).size,PROPERTIES.length);
-  const commands=[['?academy','training.list',{}],['?train creative','training.train',{skill:'creative'}],['?properties','estate.list',{}],['?property buy 1','estate.buy',{property_id:1}],['?property collect','estate.collect',{}],['?property sell 1','estate.sell',{property_id:1}],['?hospital','hospital.status',{}],['?treat 21','hospital.treat',{item:'clinic-wrap'}],['?court','police.court',{}]] as const;
+  const commands=[['?academy','training.list',{}],['?train creative','training.train',{skill:'creative'}],['?properties','estate.list',{}],['?property buy 1','estate.buy',{property_id:1}],['?property collect','estate.collect',{}],['?property sell 1','estate.sell',{property_id:1}],['?hospital','hospital.status',{}],['?treat 21','hospital.treat',{item:'21'}],['?court','police.court',{}]] as const;
   for(const [text,action,parameters] of commands){
     const a=parse(text),b=parse({action,parameters});
     assert.equal(a.command.name,action);assert.deepEqual(a.params,b.params);
@@ -48,7 +49,7 @@ test('court and hospital rules depend on case type and condition; district bail 
   assert.equal(conviction(64,65),false);assert.equal(conviction(65,65),true);
   assert.equal(injuryReason(90,true,20),'shot');assert.equal(injuryReason(19,false,20),'knockout');
   assert.equal(injuryReason(20,false,20),null);
-  const reply=(action:string,data:any)=>toText({success:true,action,data},'$');
+  const reply=(action:string,data:any)=>toText({success:true,action,data},'$',fixture);
   assert.match(reply('hospital.status',{stay:{remainingSeconds:100,reason:'shot'}}),/\$treat 21/);
   assert.doesNotMatch(reply('hospital.status',{stay:{remainingSeconds:75,reason:'shot',treatment_used:true}}),/\$treat/);
   assert.match(reply('training.list',{here:false,cost:25,gain:15,courses:[skillProgress('creative',0)]}),/\$go 1/);

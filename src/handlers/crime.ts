@@ -166,8 +166,8 @@ export async function jail(w: World, suspect: Character, caseId: string | null, 
   await w.db.query(`UPDATE licences SET status='revoked', revoked_at=now() WHERE character_id=$1 AND status='active'`, [suspect.id]);
   const sentence = sentenceFor(level,seized.length,Number(history.n),w.config);
   const {seconds,priorOffences}=sentence;
-  const district=await one(w.db,'SELECT slug FROM districts WHERE id=$1',[suspect.district_id]);
-  const bailCost=districtBail(sentence.bailCost,district?.slug??'market');
+  const district=await one(w.db,'SELECT slug,bail_percent FROM districts WHERE id=$1',[suspect.district_id]);
+  const bailCost=districtBail(sentence.bailCost,district?.slug??'market',district?.bail_percent??100);
   const evidence=caseId?await one(w.db,`SELECT k.case_type,s.suspicion_score FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id WHERE k.id=$1 AND s.character_id=$2`,[caseId,suspect.id]):null;
   const caseType=reason==='heist_caught'?'bank_robbery':evidence?.case_type??null;
   const hearing=needsHearing(caseType,level,priorOffences);

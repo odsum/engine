@@ -59,7 +59,7 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options & Np
       AND business_id IN (SELECT id FROM businesses WHERE world_id=$1)`, [worldId]);
 
     await simulateCity(w,worldId,options);
-    await refreshGigBoard(db,worldId);
+    await refreshGigBoard(db,worldId,w.config.districtGigLimit,w.config.gigOfferSeconds);
     await rotateChallenges(w,worldId,options.activeCityIds);
   });
 }
