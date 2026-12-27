@@ -45,6 +45,10 @@ export const ITEMS = [
   { shortcut: 23, key: 'blockguard-wraps', name: 'Blockguard Wrist Wraps', emoji: '🥊', price: 95, meta: { slot: 'accessory', attack: 1, level: 2, rarity: 'specialist', kit: 'blockguard' } },
   { shortcut: 24, key: 'shiftline-bag', name: 'Shiftline Messenger Bag', emoji: '🎒', price: 100, meta: { slot: 'utility', level: 1, rarity: 'everyday', kit: 'shiftline' } },
   { shortcut: 25, key: 'shiftline-boots', name: 'Shiftline Work Boots', emoji: '🥾', price: 120, meta: { slot: 'accessory', defence: 1, level: 1, rarity: 'everyday', kit: 'shiftline' } },
+  {"shortcut": 26, "key": "brass-regent", "name": "Brass Regent", "emoji": "🔫", "price": 550, "meta": {"slot": "weapon", "attack": 9, "level": 3, "firearm": true, "licence": true}},
+  {"shortcut": 27, "key": "midnight-compact", "name": "Midnight Compact", "emoji": "🔫", "price": 850, "meta": {"slot": "weapon", "attack": 11, "level": 5, "firearm": true, "licence": true}},
+  {"shortcut": 28, "key": "iron-sentinel", "name": "Iron Sentinel", "emoji": "🔫", "price": 1180, "meta": {"slot": "weapon", "attack": 12, "level": 6, "firearm": true, "licence": true}},
+  {"shortcut": 29, "key": "nightwatch-carbine", "name": "Nightwatch Carbine", "emoji": "🔫", "price": 2100, "meta": {"slot": "weapon", "attack": 15, "level": 8, "firearm": true, "illegal": true}},
 ];
 
 export const BUSINESSES = [
@@ -55,7 +59,7 @@ export const BUSINESSES = [
   { key: 'garage', name: "Vince's Chop Shop", emoji: '🏎️', district: 'docks', sells: [] },
   { key: 'pawn', name: 'Diamond Pawn', emoji: '💎', district: 'docks', sells: ['package', 'lockpick', 'knife', 'burner'] },
   { key: 'backroom', name: 'The Velvet Room', emoji: '🕶️', district: 'industrial', sells: ['seeds', 'greenleaf', 'neon', 'halo', 'meth'] },
-  { key: 'armory', name: 'Continental Armory', emoji: '🎯', district: 'docks', sells: ['pistol', 'shotgun', 'vest', 'blockguard-coat', 'blockguard-wraps'] },
+  { key: 'armory', name: 'Continental Armory', emoji: '🎯', district: 'docks', sells: ['pistol', 'shotgun', 'vest', 'blockguard-coat', 'blockguard-wraps', 'brass-regent', 'midnight-compact', 'iron-sentinel', 'nightwatch-carbine'] },
 ];
 
 export const JOBS = [
@@ -92,6 +96,8 @@ export const MISSIONS = [
   { key: 'office_errand', title: 'Office Errand', emoji: '📋', boss: 'Dee the Mule', item: null, quantity: 1, to: 'bank', reward: 55, xp: 35, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'communication' },
   { key: 'inventory_check', title: 'Inventory Check', emoji: '📦', boss: 'Gus "The Broker"', item: null, quantity: 1, to: 'hardware', reward: 65, xp: 40, rep: 1, level: 1, minutes: 15, heat: 0, skill: 'logistics' },
   { key: 'white_winter', title: 'White Christmas', emoji: '❄️', boss: 'Gus "The Broker"', item: 'halo', quantity: 2, to: 'diner', reward: 540, xp: 180, rep: 5, level: 3, minutes: 20, heat: 28 },
+  {"key": "crown_audience", "title": "The Crown’s Audience", "emoji": "♛", "boss": "Dante \"The Crown\" Moretti", "item": null, "quantity": 1, "to": "grocery", "reward": 220, "xp": 115, "rep": 4, "level": 5, "minutes": 15, "heat": 0, "skill": "communication"},
+  {"key": "rey_accord", "title": "El Rey’s Accord", "emoji": "👑", "boss": "Rafael \"El Rey\" Varela", "item": null, "quantity": 1, "to": "garage", "reward": 300, "xp": 150, "rep": 5, "level": 7, "minutes": 15, "heat": 0, "skill": "communication"},
 ];
 
 export const NPCS = [
@@ -107,4 +113,10 @@ export const NPCS = [
   { name: 'Sal the Clerk', emoji: '🧾', role: 'worker', district: 'market', level: 1, job: 'clerk' },
   { name: 'Dee the Mule', emoji: '🏍️', role: 'worker', district: 'downtown', level: 1, job: 'courier' },
   { name: 'Tommy "Two-Guns"', emoji: '🚬', role: 'criminal', district: 'downtown', level: 4, weapon: 'pistol' },
+  {"name": "Celeste \"The Ledger\"", "emoji": "📊", "role": "boss", "district": "downtown", "level": 8, "job": "entrepreneur", "artKey": "celeste-the-ledger"},
+  {"name": "Elias Park", "emoji": "📰", "role": "worker", "district": "market", "level": 3, "job": "reporter", "artKey": "elias-park"},
+  {"name": "Captain Vega", "emoji": "👮", "role": "police", "district": "industrial", "level": 6, "job": "police", "weapon": "baton", "artKey": "captain-vega"},
+  {"name": "Rico \"Lucky\"", "emoji": "🎲", "role": "criminal", "district": "docks", "level": 4, "weapon": "brass-regent", "artKey": "rico-lucky"},
+  {"name": "Dante \"The Crown\" Moretti", "emoji": "♛", "role": "kingpin", "district": "market", "level": 22, "weapon": "iron-sentinel", "artKey": "dante-the-crown-moretti", "crew": "The Crown Syndicate"},
+  {"name": "Rafael \"El Rey\" Varela", "emoji": "👑", "role": "kingpin", "district": "docks", "level": 25, "weapon": "nightwatch-carbine", "artKey": "rafael-el-rey-varela", "crew": "Reyes International"},
 ];

@@ -42,7 +42,9 @@ export async function panelState(db:Db,worldId:string,cityId:string,provider:str
 }
 export async function roomLevels(db:pg.Pool,worldId:string,cityId:string,provider:string,users:string[]){
   if(!users.length)return [];
-  return (await db.query(`SELECT p.provider_user_id AS username,c.level FROM characters c
+  return (await db.query(`SELECT p.provider_user_id AS username,c.name,c.level,LEAST(100,GREATEST(0,round(c.health*100.0/c.max_health)))::int AS health,
+    jsonb_build_object('slug',d.slug,'name',d.name) AS district,c.status FROM characters c
+    JOIN districts d ON d.id=c.district_id AND d.city_id=c.city_id
     JOIN player_accounts a ON a.id=c.account_id JOIN platform_identities p ON p.account_id=a.id
     WHERE c.world_id=$1 AND c.city_id=$2 AND p.provider=$3 AND p.provider_user_id=ANY($4::text[])
     AND NOT a.is_npc AND a.status='active' AND c.status IN ('active','jailed','hospitalized') ORDER BY p.provider_user_id`,[worldId,cityId,provider,users])).rows;

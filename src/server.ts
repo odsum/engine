@@ -170,7 +170,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
   }
 
   // A cam may belong to a registered player who hasn't issued a recent command.
-  // Accept the visible room roster as public level lookup keys, never private feed recipients.
+  // Accept the visible room roster as public camera HUD lookup keys, never private feed recipients.
   const levels=(room:string,cityId:string,visible:unknown[]=[])=>{
     const users=[...new Set([...presence.keys()].filter(u=>live(u)?.room===room).concat(
       visible.slice(0,100).filter((u):u is string=>typeof u==='string'&&USER.test(u.toLowerCase())).map(u=>u.toLowerCase())))]

@@ -54,6 +54,7 @@ export async function seed(pool: pg.Pool, worldSlug = 'main', requestedSlug?: st
       if(weapon){await insert(db,'inventory_stacks',{character_id:character,item_id:weapon.id,quantity:1});await insert(db,'equipment_slots',{character_id:character,slot:'weapon',item_id:weapon.id});}
       if(n.role==='police')await insert(db,'police_officers',{id:stableId(character,'badge'),department_id:dept,character_id:character});
     }
+    await db.query('SELECT provision_kingpin_crews($1)',[city]);
     for(const m of C.MISSIONS){
       if(m.item&&!items.has(m.item))continue;
       await insert(db,'hustle_templates',{id:stableId(scope,'mission',m.key),world_id:world,template_key:first?m.key:m.key+'@'+citySlug,title_template:m.title,

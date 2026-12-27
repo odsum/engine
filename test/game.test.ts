@@ -700,3 +700,20 @@ test('home security, vault, mortgage and offline raid share real ledger and cour
   await ok('landlord','?property sell 1',/Vault returned 160/);
   assert.equal(await ledger(safe),0);assert.equal((await deed('downtown-suite')).is_home,true);
 });
+
+test('kingpin expansion migrates an existing city and provisions new cities once',async()=>{
+  const before=(await q("SELECT payload FROM game_blueprints WHERE key='default'"))[0].payload;
+  const old={...before,ITEMS:before.ITEMS.filter((i:any)=>i.shortcut<26),NPCS:before.NPCS.filter((n:any)=>!['kingpin'].includes(n.role)&&!['celeste-the-ledger','elias-park','captain-vega','rico-lucky'].includes(n.artKey)),MISSIONS:before.MISSIONS.filter((m:any)=>!['crown_audience','rey_accord'].includes(m.key)),BUSINESSES:before.BUSINESSES.map((b:any)=>({...b,sells:b.sells.filter((key:string)=>!['brass-regent','midnight-compact','iron-sentinel','nightwatch-carbine'].includes(key))}))};
+  await q("UPDATE game_blueprints SET payload=$1 WHERE key='default'",[old]);
+  const w=await seed(pool,'legacy-expansion-test');
+  assert.equal((await q("SELECT count(*)::int AS n FROM characters WHERE world_id=$1 AND npc_role='kingpin'",[w]))[0].n,0);
+  const migration=readFileSync(new URL('../db/017_kingpins_and_arsenal.sql',import.meta.url),'utf8');
+  await pool.query(migration);
+  const check=async()=> (await q(`SELECT c.name,c.level,o.name AS crew FROM characters c
+    JOIN organizations o ON o.founder_character_id=c.id JOIN organization_members m ON m.organization_id=o.id AND m.character_id=c.id
+    WHERE c.world_id=$1 AND c.npc_role='kingpin' ORDER BY c.name`,[w]));
+  const bosses=await check();assert.equal(bosses.length,2);assert.ok(bosses.every(b=>b.level>=20));
+  assert.equal((await q("SELECT count(*)::int AS n FROM items WHERE world_id=$1 AND shortcut BETWEEN 26 AND 29",[w]))[0].n,4);
+  await pool.query(migration);assert.deepEqual(await check(),bosses);
+  await seed(pool,'legacy-expansion-test','second-city','Second City');assert.equal((await check()).length,4);
+});

@@ -27,13 +27,13 @@ async function victimCooldown(w:World,v:Character) {
 // Each city cycle can advance one autonomous resident. Persistent wallet, XP,
 // and organization membership are the NPC's goals; no ephemeral random rank.
 export function npcGoal(role:string, level:number, cash:number, crew:boolean, creationCost:number){
-  if(role==='criminal')return crew?'recruit':level>=3&&cash>=creationCost?'found':'build';
+  if(role==='criminal'||role==='kingpin')return crew?'recruit':level>=3&&cash>=creationCost?'found':'build';
   return role==='police'?'patrol':role==='boss'?'enterprise':'career';
 }
 async function advanceResident(w:World, residents:Resident[], activeIds:string[]){
   if(w.rng()>=.55)return;
   const npcs=residents.filter(r=>r.is_npc);
-  const npc=weightedTarget(w.rng,npcs,r=>r.npc_role==='criminal'?3:1);if(!npc)return;
+  const npc=weightedTarget(w.rng,npcs,r=>r.npc_role==='kingpin'?4:r.npc_role==='criminal'?3:1);if(!npc)return;
   const role=npc.npc_role??'resident';
   const team=await one(w.db,`SELECT o.id,o.name,r.role_key AS role FROM organization_members m
     JOIN organizations o ON o.id=m.organization_id JOIN organization_roles r ON r.id=m.role_id
@@ -115,7 +115,7 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
       if(open.n<2){
         // Prefer NPC-on-NPC encounters; only a recently active, unprotected
         // player can be targeted. Movement is within this fictional city.
-        const npcVictims=residents.filter(c=>c.is_npc&&c.id!==crook.id&&c.npc_role!=='criminal'&&c.npc_role!=='police');
+        const npcVictims=residents.filter(c=>c.is_npc&&c.id!==crook.id&&c.npc_role!=='criminal'&&c.npc_role!=='kingpin'&&c.npc_role!=='police');
         const humans=residents.filter(c=>eligibleIds.has(c.id));
         const balances=humans.length&&w.config.npcPlayerTargetChance>0 ? await all(w.db,`SELECT l.character_id,COALESCE(SUM(e.amount_minor),0)::bigint AS cash
           FROM ledger_accounts l LEFT JOIN transaction_entries e ON e.ledger_account_id=l.id
@@ -171,7 +171,7 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
         WHERE s.character_id=c.id AND pc.city_id=c.city_id AND pc.status IN ('open','active') AND s.status<>'cleared' AND pc.opened_at<=now()-interval '60 seconds'
         ORDER BY s.suspicion_score DESC,s.case_id LIMIT 1) k ON true
       WHERE c.world_id=$1 AND c.city_id=$2 AND c.status='active' AND a.status='active'
-      AND ( (a.is_npc AND c.npc_role='criminal') OR (NOT a.is_npc AND c.id=ANY($3::uuid[])) )
+      AND ( (a.is_npc AND c.npc_role IN ('criminal','kingpin')) OR (NOT a.is_npc AND c.id=ANY($3::uuid[])) )
       AND (COALESCE(ws.wanted_stars,0)>=3 OR k.case_id IS NOT NULL)
       ORDER BY (COALESCE(ws.wanted_stars,0)>=3) DESC,a.is_npc DESC,k.suspicion_score DESC NULLS LAST,c.id LIMIT 1`,
       [worldId,city.id,activeIds]);

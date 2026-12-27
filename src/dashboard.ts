@@ -32,7 +32,7 @@ export async function dashboardSnapshot(pool:pg.Pool, o:Options) {
       const d=byDistrict.get(p.district_slug);
       if(p.is_npc){
         const role=p.npc_role??'resident';
-        const goal=role==='criminal'?(p.npc_crew?'Build crew influence':'Save toward founding a crew'):role==='police'?'Patrol and resolve cases':role==='boss'?'Build local influence':'Build career experience';
+        const goal=role==='kingpin'?'Lead the syndicate and recruit allies':role==='criminal'?(p.npc_crew?'Build crew influence':'Save toward founding a crew'):role==='police'?'Patrol and resolve cases':role==='boss'?'Build local influence':'Build career experience';
         npcs.push({name:p.name,district:p.district??'Unknown',role:p.npc_job??role,status:p.npc_status,level:p.npc_level??null,crew:p.npc_crew??null,goal});
         if(d)d.npcs++;
       }else if(!o.operators.has(p.username)){

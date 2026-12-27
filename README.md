@@ -651,3 +651,14 @@ offline players can review their saved security log on return. Public city news 
 
 Backup PostgreSQL before upgrade; migration 016 adds data without resetting existing deeds.
 See [database settings](DATABASE_SETTINGS.md) to tune security costs, duration and balance.
+
+
+### Kingpins, arsenal & public camera presence (0.17.26 / migration 017)
+
+Migration 017 expands the database blueprint and adds new merchandise and NPCs to existing cities. Existing names, prices, stock and accounts are preserved. New cities are seeded from the updated database blueprint.
+Dante “The Crown” Moretti (LV 22, Little Italy) and Rafael “El Rey” Varela (LV 25, The Docks) start as rival leaders of The Crown Syndicate and Reyes International. Both recruit through the existing invitation and NPC relationship system, and each has a higher-level rotating gig. Celeste, Elias, Captain Vega and Rico add commerce, news, policing and street activity. Fictional weapons: Brass Regent, Midnight Compact, Iron Sentinel and Nightwatch Carbine (shortcuts 26–29).
+
+Room events and bot event feeds now expose only public camera game data for eligible room player accounts: username, character name, level, health percentage, fictional district and character status. The authoritative command handlers still validate local fights/mugs and cooldowns. No private wallets, inventories or real-world location are included.
+
+![Rafael — El Rey](assets/npcs/rafael-el-rey-varela.webp)
+![Dante — The Crown](assets/npcs/dante-the-crown-moretti.webp)

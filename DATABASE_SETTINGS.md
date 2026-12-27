@@ -176,3 +176,16 @@ per deed. `home_incidents` is a private owner security history. Vault balances u
 ledger entries under `vault:<deed UUID>`; never edit balances directly. NPC police details
 are prepaid leases, not changes to the player's job or legal status. Security fees are paid
 to the world security sink account and expire independently of player presence.
+
+### Expansion catalog (migration 017)
+
+New weapons and kingpin contacts are stored in `game_blueprints.payload`
+for newly created cities; the migration adds the missing items, shop stock,
+NPCs, gang memberships, rivalry relationships and gig templates to existing
+cities. Use the live `items`, `business_inventory`, `characters`,
+`organizations`, `organization_members` and `hustle_templates` tables
+to adjust existing cities. Preserve item keys and NPC art keys when changing
+display names or prices. Default weapon shortcuts are 26–29; any occupied
+custom shortcut remains untouched. Kingpin crew names and starting levels
+for future cities come from the blueprint NPC entries. Do not rerun seeding
+to reset a live city.
