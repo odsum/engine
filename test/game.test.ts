@@ -53,7 +53,7 @@ before(async () => {
   await ok('alice', '?join Alice', /Welcome/);
   await ok('bob', '?join Bob', /Welcome/);
 });
-after(async () => { await pool.end(); await admin.query(`DROP DATABASE ${name}`); await admin.end(); });
+after(async () => { try { if(pool){await pool.end(); await admin.query(`DROP DATABASE ${name}`);} } finally {await admin.end();} });
 
 test('seeding and ticking twice changes nothing', async () => {
   const count = async () => (await q(`SELECT (SELECT count(*) FROM characters)::int AS c, (SELECT count(*) FROM hustle_missions)::int AS m`))[0];
@@ -124,7 +124,7 @@ test('mission loop: accept, travel, buy, travel, deliver once', async () => {
 test('shops, items, bank and jobs', async () => {
   await rest(); await ok('alice', '?go market', /Little Italy/);
   await ok('alice', '?buy medkit', /Trauma Kit/);
-  await ok('alice', '?sell medkit', /Sold/);
+  await ok('alice', '?pawn medkit', /Sold/);
   await ok('alice', '?buy Dead Drop Parcel', /Not sold/);
   await ok('alice', '?deposit 100', /Deposited/);
   await ok('alice', '?withdraw 9999', /Not enough/);
@@ -249,7 +249,7 @@ test('weapons and armour: buy, equip, upgrade, fight, wear, repair', async () =>
   await ok('dan', '?weapons', /Switchblade · 95% · grip/);
   await ok('dan', '?repair knife', /Repaired 🔪 Switchblade for 2/);
   await ok('dan', '?buy shotgun', /Bought/);
-  await ok('dan', '?sell shotgun', /will not buy/);
+  await ok('dan', '?pawn shotgun', /will not buy/);
   await at('Dan', 'downtown');
   await ok('dan', '?licence', /Not while you are wanted|Licence issued/);
 });

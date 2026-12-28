@@ -1,3 +1,4 @@
+import {findPlayer} from '../core.ts';
 import { remember } from '../relationships.ts';
 import { renderCommandText } from '../command-text.ts';
 // Organizations (player crews).
@@ -41,12 +42,7 @@ export async function create(ctx: Ctx, p: Params) {
   return { name: p.name };
 }
 
-async function byName(ctx: Ctx, name: string) {
-  const t = await one(ctx.db, `SELECT c.id, c.name FROM characters c JOIN player_accounts a ON a.id=c.account_id
-    WHERE c.world_id=$1 AND lower(c.name)=lower($2) AND NOT a.is_npc`, [ctx.character.world_id, name]);
-  if (!t) throw new GameError('PLAYER_NOT_FOUND');
-  return t;
-}
+async function byName(ctx:Ctx,name:string){return findPlayer(ctx,name);}
 
 export async function invite(ctx: Ctx, p: Params) {
   const m = await need(ctx, 'invite'), t = await byName(ctx, p.player);
@@ -104,7 +100,7 @@ export async function kick(ctx: Ctx, p: Params) {
 
 export async function info(ctx: Ctx) {
   const m = await need(ctx);
-  const members = await all(ctx.db, `SELECT c.name, r.role_key AS role FROM organization_members om
+  const members = await all(ctx.db, `SELECT COALESCE(c.session_nick,c.name) AS name, r.role_key AS role FROM organization_members om
     JOIN characters c ON c.id=om.character_id JOIN organization_roles r ON r.id=om.role_id
     WHERE om.organization_id=$1 AND om.status='active' ORDER BY r.role_key, c.name`, [m.id]);
   return { name: m.name, members, funds: await balance(ctx, ctx.character.world_id, funds(m.id)) };

@@ -4,7 +4,7 @@ A persistent multiplayer text RPG. The Node.js engine owns the game rules, datab
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.17.20**.
+This edition pairs with DAYZVIEW **0.17.32 — Street Market** (migration 018).
 
 ![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
 
@@ -115,7 +115,7 @@ not live StumbleChat identities. Migrations still run against the configured DB.
 4. Under **Game server**, enter `http://127.0.0.1:8787` for a local engine or
    the deployed HTTPS address; press **Connect** and approve the host permission.
 5. Reload the room. DAYZVIEW enters the city and attempts to join using your account.
-   Try `look`, `help`, `hustle`. If auto-join cannot select a name, use `join Alice`.
+   Try `look`, `help`, `hustle`. If not yet joined, use `join` or `hustle`; a registered StumbleChat account supplies the identity.
    The sidebar's player, work, market and notifications views use your own character.
 
 The toolbar popup is the sole prefix editor. Command names below omit punctuation;
@@ -168,7 +168,7 @@ In the DAYZVIEW toolbar:
    displays city statistics, public player/NPC rosters and settings. Keep the hosting tab open.
 
 From a **different** signed-in account in the room (no extension needed), send
-any recognized command to receive a naming prompt, then `join <gamename>` to create a character. Use `hustle` to view gigs.
+any recognized command to receive the entry prompt, then `join` or `hustle` to create a character from your registered StumbleChat account. Use `hustle` to view gigs.
 Prepend your configured prefix. Send a native test PM **from
 the host to that consenting participant** to calibrate private-message transport;
 confirm the relay reports public + private, then test `help full`, `me` and
@@ -662,3 +662,32 @@ Room events and bot event feeds now expose only public camera game data for elig
 
 ![Rafael — El Rey](assets/npcs/rafael-el-rey-varela.webp)
 ![Dante — The Crown](assets/npcs/dante-the-crown-moretti.webp)
+
+### 0.17.32 — Street Market, transfers and short IDs (migration 018)
+
+![Downtown Street Market](assets/businesses/street-market.webp)
+
+Enter with `join` or `hustle`. A registered StumbleChat username is the stable identity; the current room nickname is the display name. Other commands provide onboarding guidance. A bot can PM first-time players a short welcome, the extension release URL and a one-time 30-minute link code. A native player can use `link` to renew their code, then enter it in DAYZVIEW's Game server settings. Older bot accounts reserved before migration 018 require verified administrator recovery; the migration deliberately does not make old credentials claimable by anyone who knows a username.
+
+Examples below use `$` as an example configured prefix, not a fixed requirement. Use the existing catalogue item number or item name. The stable item code appears in the bag; a listing number is a separate short ID.
+
+| Command | Action |
+| --- | --- |
+| `$go downtown` | Visit the Street Market |
+| `$market` | See the city listing board (can browse remotely) |
+| `$sell #3 420.22` | Reserve one bag item at 420 in-game cash |
+| `$sell 3 420 2` | List two units of the same stack, at 420 each |
+| `$market buy 22` | Buy one unit from listing 22 |
+| `$market take 3 420` | Quick-buy item 3 at the lowest available price at or below 420; random seller among ties |
+| `$market cancel 22` | Cancel your listing; unsold units stay in your bag |
+| `$gift @ricky 50` | Direct wallet-to-wallet gift |
+| `$transfer @ricky 100` | Direct bank-to-bank transfer |
+| `$gift item @ricky 3` | Give a held item to another player |
+| `$pawn 3` | Instant sale to a local shop carrying that item, at its buyback value |
+| `$repair 3` / `$upgrade grip 3` | Repair or upgrade eligible equipment |
+
+Market sales and purchases require the open Downtown Street Market. Direct gifts and transfers require a valid other active character in the same city. `@username` disambiguates matching nicknames; unambiguous names and nicknames also work. No real money is involved. Sellers keep their reserved stock until purchased, receive the full price in their wallet immediately, and can cancel unsold quantities. One unit is delivered per purchase; no separate claim step. Prices truncate to whole positive in-game currency. Equipped items must be unequipped before listing; reserved items cannot be given away, consumed, equipped, repaired or upgraded. Illegal goods, grow seeds and substances retain their separate dealer mechanics. Used equipment retains condition and upgrades; weapons and armour have reduced effectiveness when worn, and intact equipped armour raises max health proportionally. Items carried in a bag do not improve combat stats. Repair and upgrades use the established gear costs and rules. Explicit listing announcements are public even with ambient city news disabled. Seller receipts and gift/transfer replies are private; sidebar play uses local personal cards.
+
+Short numbers 1–100 recycle for live gigs, cases, plots and market listings without replacing active entries. UUIDs, completed history, ledger transactions and events are not reset. If all 100 gigs/listings are occupied, the board cannot create another until one closes; additional police cases retain evidence and wait for a free code. Migration renumbers live display codes, not permanent records. Refresh before using old commands after the upgrade.
+
+**Upgrade gate:** back up the database, apply migration 018 to a disposable copy and run `npm test` with PostgreSQL and a test role permitted to create/drop disposable databases. `test/market-db.test.ts` exercises migration, two sellers, stock reservation, random tied sellers, price rounding, repeat requests, concurrent purchases, rollback, health, transfer and ID reuse. Do not point tests or test credentials at production. Restart the engine normally; migrations run before listening.

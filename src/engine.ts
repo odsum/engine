@@ -56,7 +56,7 @@ async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng, 
   }
 
   const character = (await db.query(
-    `SELECT c.*, w.config AS world_config FROM characters c JOIN worlds w ON w.id=c.world_id
+    `SELECT c.*, COALESCE(c.session_nick,c.name) AS name, w.config AS world_config FROM characters c JOIN worlds w ON w.id=c.world_id
      WHERE c.account_id=$1 AND c.world_id=$2 AND c.status <> 'deleted' AND w.status='active'`,
     [req.accountId, req.worldId])).rows[0];
   if (!character) throw new GameError('CHARACTER_NOT_FOUND');

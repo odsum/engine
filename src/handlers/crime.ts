@@ -39,7 +39,7 @@ export async function recordCrime(w: World, c: Character, type: 'fight' | 'theft
       [c.world_id, c.city_id, crime.id, type]);
     await w.db.query(`INSERT INTO police_case_suspects(case_id, character_id, suspicion_score, status) VALUES ($1,$2,$3,'person_of_interest')`,
       [k.id, c.id, between(w.rng, 25, 45)]);
-    await emit(w, c, 'police.case.opened', `🗂️ New case #${k.code}: ${type.replace('_', ' ')}`, 'police_private');
+    await emit(w, c, 'police.case.opened', `🗂️ New case ${k.code==null?'queued':'#'+k.code}: ${type.replace('_', ' ')}`, 'police_private');
   }
   await addHeat(w, c, heat);
   return crime.id as string;
@@ -51,7 +51,7 @@ export async function fight(ctx: Ctx, p: Params) {
   if (c.health < 20 || t.health < 20) throw new GameError('TOO_HURT');
   await settleEffects(ctx, c.world_id);
   const me = await gear(ctx, c.id), them = await gear(ctx, t.id);
-  const mine = c.level * 2 + me.attack + between(ctx.rng, 1, 20);
+  const mine = c.level * 2 + me.attack + me.defence + between(ctx.rng, 1, 20);
   const theirs = t.level * 2 + them.attack + them.defence + between(ctx.rng, 1, 20);
   const won = mine >= theirs;
   const [hit, taken] = won ? [me, them] : [them, me];
@@ -73,8 +73,9 @@ export async function fight(ctx: Ctx, p: Params) {
 export async function mug(ctx: Ctx, p: Params) {
   await civilian(ctx);
   const c = ctx.character, t = await findHere(ctx, p.target);
-  const me = await gear(ctx, c.id);
-  const won = ctx.rng() < ctx.config.mugChance + me.attack * 0.01;
+  const me = await gear(ctx, c.id), them=await gear(ctx,t.id);
+  const chance=Math.max(.05,Math.min(.95,ctx.config.mugChance+(me.attack-them.defence)*.015+(c.level-t.level)*.005));
+  const won = ctx.rng() < chance;
   let loot = 0;
   if (won) {
     // Both NPCs and players lose only their actual wallet balance.
@@ -83,6 +84,7 @@ export async function mug(ctx: Ctx, p: Params) {
     await transfer(ctx, c.world_id, 'crime.mug', wallet(t.id), wallet(c.id), loot);
     if (!t.is_npc) await emit(ctx, t, 'crime.mugged', `😠 ${c.name} mugged you for ${loot}. Keep cash in the bank!`);
   }
+  await wear(ctx,c.id);await wear(ctx,t.id);
   await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
   const memory=t.is_npc?await remember(ctx,t.id,c.id,'mug'):null;
   return { target: t.name, won, loot, ...(memory?{relationship:memory.relationship}:{}), ...await streetReward(ctx,won&&t.is_npc&&loot>0) };
@@ -114,19 +116,20 @@ async function officer(ctx: Ctx) {
 
 export async function cases(ctx: Ctx) {
   await officer(ctx);
+  await ctx.db.query('SELECT promote_case_codes($1)',[ctx.character.city_id]);
   await audit(ctx, ctx.character, 'police.cases.view');
   return { cases: await all(ctx.db,
-    `SELECT k.code, k.case_type AS type, c.name AS suspect, s.suspicion_score AS suspicion, d.name AS "lastSeen"
+    `SELECT k.code, k.case_type AS type, COALESCE(c.session_nick,c.name) AS suspect, s.suspicion_score AS suspicion, d.name AS "lastSeen"
      FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id JOIN characters c ON c.id=s.character_id
      JOIN districts d ON d.id=c.district_id
-     WHERE k.city_id=$1 AND c.city_id=$1 AND c.status='active' AND k.status IN ('open','active') AND s.status<>'cleared' AND c.id<>$2 ORDER BY s.suspicion_score DESC, k.code DESC LIMIT 8`,
+     WHERE k.city_id=$1 AND k.code IS NOT NULL AND c.city_id=$1 AND c.status='active' AND k.status IN ('open','active') AND s.status<>'cleared' AND c.id<>$2 ORDER BY s.suspicion_score DESC, k.code DESC LIMIT 8`,
     [ctx.character.city_id, ctx.character.id]) };
 }
 
 export async function investigate(ctx: Ctx, p: Params) {
   await officer(ctx);
   const k = await one(ctx.db,
-    `SELECT k.id, k.code, s.character_id, s.suspicion_score, c.name FROM police_cases k
+    `SELECT k.id, k.code, s.character_id, s.suspicion_score, COALESCE(c.session_nick,c.name) AS name FROM police_cases k
      JOIN police_case_suspects s ON s.case_id=k.id JOIN characters c ON c.id=s.character_id
      WHERE k.code=$1 AND k.city_id=$2 AND c.city_id=$2 AND c.status='active' AND s.status<>'cleared' AND k.status IN ('open','active') AND c.id<>$3 ORDER BY s.suspicion_score DESC,c.id LIMIT 1`,
     [p.case_id, ctx.character.city_id, ctx.character.id]);
@@ -335,7 +338,7 @@ export async function heistGo(ctx: Ctx) {
 // arrest only once evidence is high enough. No arbitrary cross-city arrest.
 export async function patrol(ctx:Ctx,p:Params) {
   await officer(ctx);
-  const target=await one(ctx.db,`SELECT c.id,c.name,c.district_id,c.city_id,c.status FROM police_cases k
+  const target=await one(ctx.db,`SELECT c.id,COALESCE(c.session_nick,c.name) AS name,c.district_id,c.city_id,c.status FROM police_cases k
     JOIN police_case_suspects s ON s.case_id=k.id JOIN characters c ON c.id=s.character_id
     WHERE k.code=$1 AND k.city_id=$2 AND c.city_id=$2 AND c.id<>$3 AND c.status='active'
     AND s.status<>'cleared' AND k.status IN ('open','active') ORDER BY s.suspicion_score DESC,c.id LIMIT 1`,[p.case_id,ctx.character.city_id,ctx.character.id]);

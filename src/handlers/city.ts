@@ -15,7 +15,7 @@ export async function profile(ctx: Ctx) {
     WHERE m.character_id=$1 AND m.status='active'`, [c.id]);
   return {
     name: c.name, level: c.level, experience: c.experience, nextLevelAt: requiredXp(c.level, ctx.config),
-    reputation: c.reputation, health: c.health, status: c.status, wanted: await stars(ctx, c.id),
+    reputation: c.reputation, health: c.health, maxHealth:c.max_health, status: c.status, wanted: await stars(ctx, c.id),
     job: job?.title ?? null, crew: crew?.name ?? null,
     ...(c.status==='jailed'?{jail:await jailStatus(ctx,c.id)}:{}),
     ...(c.status==='hospitalized'?{hospital:await hospitalStatus(ctx,c.id)}:{}),
@@ -24,8 +24,8 @@ export async function profile(ctx: Ctx) {
 }
 
 export async function inventory(ctx: Ctx) {
-  return { items: await all(ctx.db, `SELECT i.item_key AS key, i.name, s.quantity FROM inventory_stacks s
-    JOIN items i ON i.id=s.item_id WHERE s.character_id=$1 ORDER BY i.name`, [ctx.character.id]) };
+  return { items: await all(ctx.db, `SELECT i.item_key AS key, i.name,i.shortcut AS code, s.quantity,s.condition_percent AS condition,s.metadata->>'upgrade' AS upgrade, o.code AS "saleCode",o.price_minor AS "salePrice",o.quantity AS "saleQuantity" FROM inventory_stacks s
+    JOIN items i ON i.id=s.item_id LEFT JOIN player_trade_offers o ON o.item_id=s.item_id AND o.seller_id=s.character_id AND o.status='open' WHERE s.character_id=$1 ORDER BY i.name`, [ctx.character.id]) };
 }
 
 export async function map(ctx: Ctx) {
@@ -41,7 +41,7 @@ export async function look(ctx: Ctx) {
   const district = await one(ctx.db, 'SELECT name, slug FROM districts WHERE id=$1', [c.district_id]);
   const places = await all(ctx.db, 'SELECT name FROM businesses WHERE district_id=$1 ORDER BY name', [c.district_id]);
   const people = await all(ctx.db,
-    `SELECT c.name,c.level,a.is_npc,j.title,c.npc_role,c.npc_art_key,COALESCE(r.affinity,0) AS affinity FROM characters c JOIN player_accounts a ON a.id=c.account_id
+    `SELECT COALESCE(c.session_nick,c.name) AS name,c.level,a.is_npc,(SELECT provider_user_id FROM platform_identities pi WHERE pi.account_id=c.account_id AND pi.provider='stumblechat' LIMIT 1) AS username,j.title,c.npc_role,c.npc_art_key,COALESCE(r.affinity,0) AS affinity FROM characters c JOIN player_accounts a ON a.id=c.account_id
      LEFT JOIN employment_records e ON e.character_id=c.id AND e.status='active'
      LEFT JOIN job_definitions j ON j.id=e.job_id
      LEFT JOIN npc_relationships r ON r.npc_character_id=c.id AND r.other_character_id=$2

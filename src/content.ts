@@ -52,6 +52,7 @@ export const ITEMS = [
 ];
 
 export const BUSINESSES = [
+  { key: 'street-market', name: 'Street Market', emoji: '🛍️', district: 'downtown', sells: [] },
   { key: 'bank', name: 'First Vale Bank', emoji: '🏦', district: 'downtown', sells: [] },
   { key: 'diner', name: "Satriale's Diner", emoji: '🍝', district: 'downtown', sells: [] },
   { key: 'grocery', name: "Sal's Bodega", emoji: '🛒', district: 'market', sells: ['coffee', 'medkit', 'bluecaps', 'deli-wrap', 'clinic-wrap'] },

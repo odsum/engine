@@ -75,7 +75,7 @@ export async function npcPocket(w:World,c:Character){
 
 // ---- shared rules ----
 export async function grantXp(w: World, characterId: string, xp: number, reputation = 0) {
-  const c = await one(w.db, 'SELECT * FROM characters WHERE id=$1', [characterId]);
+  const c = await one(w.db, 'SELECT *,COALESCE(session_nick,name) AS name FROM characters WHERE id=$1', [characterId]);
   const experience = c.experience + xp;
   let level = c.level;
   while (experience >= requiredXp(level, w.config)) level++;
@@ -96,6 +96,8 @@ export async function addItem(w: World, characterId: string, itemId: string, qua
 export async function removeItem(w: World, characterId: string, itemId: string, quantity: number) {
   const s = await one(w.db, 'SELECT id, quantity FROM inventory_stacks WHERE character_id=$1 AND item_id=$2', [characterId, itemId]);
   const held: number = s?.quantity ?? 0;
+  const listed=await one(w.db,"SELECT quantity FROM player_trade_offers WHERE seller_id=$1 AND item_id=$2 AND status='open'",[characterId,itemId]);
+  if(listed&&held-quantity<listed.quantity)throw new GameError('ITEM_ON_SALE');
   if (held < quantity) throw new GameError('INSUFFICIENT_ITEMS', { required: quantity, held });
   if (held === quantity) {
     await w.db.query('DELETE FROM equipment_slots WHERE character_id=$1 AND item_id=$2', [characterId, itemId]);
@@ -121,17 +123,27 @@ export async function addHeat(w: World, c: { id: string; name: string; world_id:
   }
 }
 
-// Someone else in the same district, by exact name (case-insensitive).
-export async function findHere(ctx: Ctx, name: string): Promise<Character & { is_npc: boolean }> {
-  const t = await one(ctx.db,
-    `SELECT c.*, a.is_npc FROM characters c JOIN player_accounts a ON a.id=c.account_id
-     WHERE c.world_id=$1 AND c.district_id=$2 AND (lower(c.name)=lower($3) OR (a.is_npc AND lower(replace(c.name, '"', ''))=lower($3))) AND c.status='active'
-     ORDER BY (lower(c.name)=lower($3)) DESC, c.id LIMIT 1`,
-    [ctx.character.world_id, ctx.character.district_id, name]);
-  if (!t) throw new GameError('TARGET_NOT_HERE');
-  if (t.id === ctx.character.id) throw new GameError('INVALID_ARGUMENT', { reason: 'that is you' });
-  return t;
+// Username is a stable platform identity. Nicknames and legacy character
+// names are display aliases; ambiguous aliases never silently select a player.
+export async function findPlayer(ctx:Ctx,name:string,local=false,allowNpc=false):Promise<Character & {is_npc:boolean;account_id:string}>{
+  const target=String(name).trim(), username=target.replace(/^@/,'').toLowerCase();
+  const rows=await all(ctx.db,`SELECT c.*,COALESCE(c.session_nick,c.name) AS name,a.is_npc,
+    EXISTS(SELECT 1 FROM platform_identities p WHERE p.account_id=c.account_id AND lower(p.provider_user_id)=lower($3)) AS exact_user
+    FROM characters c JOIN player_accounts a ON a.id=c.account_id
+    WHERE c.world_id=$1 AND c.city_id=$2 AND c.status='active' AND a.status='active'
+    AND ($4::uuid IS NULL OR c.district_id=$4) AND ($5 OR NOT a.is_npc)
+    AND NOT (c.account_id=ANY($6::uuid[]))
+    AND (lower(c.name)=lower($3) OR lower(c.session_nick)=lower($3) OR
+      (a.is_npc AND lower(replace(c.name,'"',''))=lower($3)) OR
+      EXISTS(SELECT 1 FROM platform_identities p WHERE p.account_id=c.account_id AND lower(p.provider_user_id)=lower($3)))
+    ORDER BY exact_user DESC,c.id`,[ctx.character.world_id,ctx.character.city_id,username,local?ctx.character.district_id:null,allowNpc,ctx.excludedAccounts??[]]);
+  const exact=rows.filter(r=>r.exact_user), matches=target.startsWith('@')?exact:exact.length?exact:rows;
+  if(!matches.length)throw new GameError('TARGET_NOT_HERE');
+  if(matches.length!==1)throw new GameError('AMBIGUOUS_TARGET');
+  if(matches[0].id===ctx.character.id)throw new GameError('INVALID_ARGUMENT',{reason:'that is you'});
+  return matches[0];
 }
+export const findHere = (ctx:Ctx,name:string) => findPlayer(ctx,name,true,true);
 
 export const isOfficer = async (w: World, characterId: string) =>
   !!(await one(w.db, `SELECT 1 FROM police_officers WHERE character_id=$1 AND status='active'`, [characterId]));

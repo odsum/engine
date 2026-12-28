@@ -44,7 +44,8 @@ async function lock(ctx: Ctx, code: number) {
      FROM hustle_missions m JOIN hustle_templates t ON t.id=m.template_id
      LEFT JOIN businesses b ON b.id=m.target_business_id
      LEFT JOIN contacts g ON g.template_id=t.id AND g.city_id=m.city_id
-     WHERE m.code=$1 AND m.world_id=$2 AND m.city_id=$3 FOR UPDATE OF m`,
+     WHERE m.code=$1 AND m.world_id=$2 AND m.city_id=$3
+     ORDER BY (m.status IN ('available','accepted','in_progress')) DESC,m.created_at DESC,m.id LIMIT 1 FOR UPDATE OF m`,
     [code, ctx.character.world_id, ctx.character.city_id]);
   if (!m) throw new GameError('MISSION_NOT_FOUND');
   return m;

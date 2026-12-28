@@ -66,8 +66,8 @@ export async function botFeed(pool: pg.Pool, worldId: string, cityId: string, pr
     const events: Delivery[] = [];
     const allowed = new Set(online);
     for (const e of rows) {
-      const addressedHomeAlert=options.homeAlerts===true&&e.event_type==='home.raid.alert'&&e.visibility==='character_private';
-      if(!addressedHomeAlert&&(options.news===false || options.publicOnly&&e.visibility!=='public'))continue;
+      const addressedHomeAlert=options.homeAlerts===true&&['home.raid.alert','trade.received'].includes(e.event_type)&&e.visibility==='character_private';
+      if(!addressedHomeAlert&&e.event_type!=='market.listed'&&(options.news===false || options.publicOnly&&e.visibility!=='public'))continue;
       const d = await route(db, provider, e);
       if (!d || typeof d.text !== 'string') continue;
       d.to = d.to.filter(u => allowed.has(u));

@@ -17,12 +17,12 @@ export const THEMES = [
 export const rankTitle=(level:number)=>level>=20?'City Legend':level>=10?'Power Player':level>=5?'Established':level>=2?'Rising Star':'Newcomer';
 const eligible = "a.status='active' AND NOT a.is_npc AND c.status IN ('active','jailed')";
 export async function standings(w:Pick<World,'db'>,worldId:string,cityId:string,excludedAccounts:string[]=[]){
-  const top=await all(w.db,`SELECT c.name,c.level,c.experience AS xp,
+  const top=await all(w.db,`SELECT COALESCE(c.session_nick,c.name) AS name,c.level,c.experience AS xp,
     (SELECT j.title FROM employment_records e JOIN job_definitions j ON j.id=e.job_id WHERE e.character_id=c.id AND e.status='active') AS job
     FROM characters c JOIN player_accounts a ON a.id=c.account_id
     WHERE c.world_id=$1 AND c.city_id=$2 AND ${eligible} AND c.experience>0 AND NOT(c.account_id=ANY($3::uuid[]))
     ORDER BY c.experience DESC,lower(c.name),c.id LIMIT 5`,[worldId,cityId,excludedAccounts]);
-  const leaders=await all(w.db,`SELECT DISTINCT ON (s.skill_key) s.skill_key,c.name,s.xp,d.title
+  const leaders=await all(w.db,`SELECT DISTINCT ON (s.skill_key) s.skill_key,COALESCE(c.session_nick,c.name) AS name,s.xp,d.title
     FROM character_skills s JOIN characters c ON c.id=s.character_id JOIN player_accounts a ON a.id=c.account_id JOIN skill_definitions d ON d.world_id=c.world_id AND d.skill_key=s.skill_key
     WHERE c.world_id=$1 AND c.city_id=$2 AND ${eligible} AND s.xp>0 AND NOT(c.account_id=ANY($3::uuid[]))
     ORDER BY s.skill_key,s.xp DESC,c.experience DESC,lower(c.name),c.id`,[worldId,cityId,excludedAccounts]);

@@ -18,7 +18,7 @@ before(async () => {
   await new Promise<void>((r) => app.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 });
-after(async () => { app.server.close(); app.server.closeAllConnections(); await pool.end(); await admin.query(`DROP DATABASE ${name}`); await admin.end(); });
+after(async () => { try { if(app){app.server.close(); app.server.closeAllConnections();} if(pool){await pool.end();await admin.query(`DROP DATABASE ${name}`);} } finally {await admin.end();} });
 
 const call = async (path: string, token: string, payload?: object) => {
   const r = await fetch(base + path, { method: payload ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}` },
@@ -28,7 +28,7 @@ const call = async (path: string, token: string, payload?: object) => {
 const claim = async (username: string) => (await call('/v1/players', '', { username })).body.token as string;
 const enter = (room: string, t: string, city?: string) => call(`/v1/rooms/${room}/enter`, t, city ? { city } : {});
 const say = async (room: string, t: string, text: string) =>
-  (await call(`/v1/rooms/${room}/commands`, t, { text, messageId: uuid() })).body.reply?.text as string;
+  (await call(`/v1/rooms/${room}/commands`, t, { text, nickname:/^\?join (.+)$/.exec(text)?.[1], messageId: uuid() })).body.reply?.text as string;
 const news = async (room: string, t: string, after: number) => (await call(`/v1/rooms/${room}/events?after=${after}`, t)).body;
 
 test('a room registers once, a player is the same in every city and plays one room at a time', async () => {
@@ -40,8 +40,7 @@ test('a room registers once, a player is the same in every city and plays one ro
   assert.deepEqual([first.city, first.registered, first.joined], ['alpha', true, false]);
   assert.equal((await enter('alpha', kim, 'Other Name')).body.registered, false);
   assert.match(await say('alpha', sam, '?join Sam'), /Welcome to alpha, Sam/);
-  assert.match(await say('alpha', kim, '?join sam'), /taken/);
-  await say('alpha', kim, '?join Kim');
+  assert.match(await say('alpha', kim, '?join Kim'), /Welcome to alpha, Kim/);
   await say('alpha', sam, '?deposit 50');
 
   const second = await enter('bravo', sam);
@@ -74,16 +73,19 @@ test('bot-only players join the shared world, reserve their account and receive 
   assert.equal(start.status,200);
   assert.equal((await enter('botville',host)).status,409);
   assert.equal((await bot('command',{username:'operator_account',text:'?me',messageId:uuid()})).status,409);
-  const prompt=await bot('command',{username:'bot_alice',text:'?hustle',messageId:uuid()});
-  assert.equal(prompt.body.reply.ok,false);assert.match(prompt.body.reply.text,/\?join <gamename>/);
+  const prompt=await bot('command',{username:'bot_alice',text:'?look',messageId:uuid()});
+  assert.equal(prompt.body.reply.ok,false);assert.match(prompt.body.reply.text,/\?join or \?hustle/);
   // Explicitly name the character immediately after the prompt.
-  const joined=await bot('command',{username:'bot_alice',text:'?join Bot Alice',messageId:uuid()});
+  const joined=await bot('command',{username:'bot_alice',text:'?hustle',nickname:'Bot Alice',messageId:uuid()});
   assert.equal(joined.body.reply.ok,true);
-  assert.match(joined.body.reply.text,/Welcome to botville/);
+  assert.match(joined.body.reply.text,/Gigs/);assert.match(joined.body.reply.welcome,/Welcome to botville/);
+  const code=/link code \(30 min\): ([a-f0-9]{32})/.exec(joined.body.reply.welcome)?.[1];assert.ok(code);
   assert.equal(joined.body.reply.private,false);
   assert.doesNotMatch(joined.body.reply.text,/You have|Wallet|Bank/);
   assert.equal((await call('/v1/players','',{username:'bot_alice'})).status,409);
-  const bob=await bot('command',{username:'bot_bob',text:'?join Bot Bob',messageId:uuid()});
+  const linked=await call('/v1/players','',{username:'bot_alice',claimCode:code});assert.equal(linked.status,200);assert.ok(linked.body.token);
+  assert.equal((await call('/v1/players','',{username:'bot_alice',claimCode:code})).status,409);
+  const bob=await bot('command',{username:'bot_bob',text:'?join',nickname:'Bot Bob',messageId:uuid()});
   assert.equal(bob.body.reply.ok,true);
   await pool.query(`INSERT INTO game_events(world_id,city_id,actor_character_id,event_type,visibility,payload)
     SELECT c.world_id,c.city_id,c.id,'test.private','character_private','{"text":"Private to Alice"}'::jsonb
@@ -181,7 +183,7 @@ test('browser panel end-to-end: live district, roster, local gigs, work, bank, j
     await page.locator('[data-cmd="deposit 50"]').click();
     await page.waitForFunction(()=>document.querySelector('#player-summary .bank')?.textContent?.includes('$50'));
     // Real persisted jail state, and real release on the next player query.
-    const char=await pool.query("SELECT c.id FROM characters c WHERE c.name='PanelHero'");
+    const char=await pool.query("SELECT c.id FROM characters c WHERE c.session_nick='PanelHero'");
     const id=char.rows[0].id;
     await pool.query("UPDATE characters SET status='jailed' WHERE id=$1",[id]);
     await pool.query("INSERT INTO jail_records(character_id,sentence_seconds,release_at,status,bail_minor,prior_offences) VALUES($1,135,now()+interval '135 seconds','incarcerated',300,1)",[id]);
@@ -240,7 +242,7 @@ test('player panel snapshot is private, read-only and camera levels are city sco
   const levels=(await call('/v1/rooms/panel-city/events?after=0&levelUser=panelpeer&levelUser=panelother',a)).body.players;
   assert.deepEqual(levels,[{username:'panelpeer',name:'Panel Peer',level:1,health:100,district:{slug:'market',name:'Little Italy'},status:'active'},{username:'paneltester',name:'Panel Tester',level:1,health:100,district:{slug:'market',name:'Little Italy'},status:'active'}]);
   await say('panel-city',a,'?go downtown');
-  await pool.query('UPDATE characters SET health=61 WHERE name=$1',['Panel Tester']);
+  await pool.query('UPDATE characters SET health=61 WHERE session_nick=$1',['Panel Tester']);
   const updated=(await call('/v1/rooms/panel-city/events?after=0&levelUser=panelpeer',a)).body.players;
   assert.deepEqual(updated.find((p:any)=>p.username==='paneltester'),{username:'paneltester',name:'Panel Tester',level:1,health:61,district:{slug:'downtown',name:'Downtown'},status:'active'});
 });

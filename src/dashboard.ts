@@ -12,7 +12,7 @@ export async function dashboardSnapshot(pool:pg.Pool, o:Options) {
       'SELECT c.name,c.status,w.status AS world_status FROM cities c JOIN worlds w ON w.id=c.world_id WHERE c.id=$1 AND c.world_id=$2',
       [o.cityId,o.worldId])).rows[0];
     if(!city)throw new Error('city unavailable');
-    const people=(await db.query(`SELECT c.name,c.npc_role,a.is_npc,c.account_id,d.slug AS district_slug,d.name AS district,
+    const people=(await db.query(`SELECT COALESCE(c.session_nick,c.name) AS name,c.npc_role,a.is_npc,c.account_id,d.slug AS district_slug,d.name AS district,
       CASE WHEN a.is_npc THEN c.status END AS npc_status,
       CASE WHEN a.is_npc THEN (SELECT j.title FROM employment_records e JOIN job_definitions j ON j.id=e.job_id
         WHERE e.character_id=c.id AND e.status='active' ORDER BY e.id LIMIT 1) END AS npc_job,

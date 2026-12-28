@@ -5,7 +5,7 @@ import {EMPTY_CATALOG,type Catalog} from './catalog.ts';
 type Kind = 'district' | 'item' | 'business' | 'npc' | 'job' | 'mission';
 type Ref = { kind: Kind; key: string };
 export type Visual = { district?: { slug: string; name: string }; primary?: Ref; subjects?: Ref[];
-  people?: {name:string; npc:boolean; job?:string;level?:number;role?:string;artKey?:string;relationship?:string}[];
+  people?: {name:string;username?:string; npc:boolean; job?:string;level?:number;role?:string;artKey?:string;relationship?:string}[];
   missions?: {code:number;title:string;boss:string;reward:number;xp:number;status:string;here:boolean;bossSlug?:string;dropSlug?:string;dropAt?:string;item?:string;quantity:number}[];
   nearbyGigs?: {name:string;slug:string;count:number}[];
   goods?: { key: string; name: string; shop: string; shopKey?: string; price: number; stock: number }[] };
@@ -25,7 +25,7 @@ export function presentation(r: Result,catalog:Catalog=EMPTY_CATALOG): Visual | 
   if (r.action === 'city.look' || r.action === 'city.travel' || r.action==='estate.travel' || (r.action==='police.patrol'&&d.arrested)) {
     if (typeof d.districtSlug === 'string' && typeof d.district === 'string') v.district = { slug: d.districtSlug, name: d.district };
     v.primary = find('district', d.districtSlug ?? d.district);
-    if(r.action==='city.look')v.people=(d.people??[]).map((p:any)=>({name:p.name,npc:p.is_npc===true,job:p.title??undefined,...(typeof p.level==='number'?{level:p.level}:{}),...(p.npc_role?{role:p.npc_role}:{}),...(p.npc_art_key?{artKey:p.npc_art_key}:{}),...(p.relationship?{relationship:p.relationship}:{})}));
+    if(r.action==='city.look')v.people=(d.people??[]).map((p:any)=>({name:p.name,...(p.username?{username:p.username}:{}),npc:p.is_npc===true,job:p.title??undefined,...(typeof p.level==='number'?{level:p.level}:{}),...(p.npc_role?{role:p.npc_role}:{}),...(p.npc_art_key?{artKey:p.npc_art_key}:{}),...(p.relationship?{relationship:p.relationship}:{})}));
   } else if (r.action === 'city.map') {
     const here = (d.districts ?? []).find((x: any) => x.here);
     if (here) { v.district = { slug: here.slug, name: here.name }; v.primary = find('district', here.slug); }
@@ -51,6 +51,7 @@ export function presentation(r: Result,catalog:Catalog=EMPTY_CATALOG): Visual | 
     if (action === 'crime' || action === 'police') v.primary = find('npc', d.target ?? d.suspect) ?? find('item', d.item ?? d.loot);
     if (action === 'heist') v.primary = find('business', d.business??d.bank)??find('district',d.district);
     if(action==='estate') v.primary=find('district',d.home?.district??d.district);
+    if(action==='market')v.primary=find('business','street-market');
     if (action === 'bank') v.primary = find('business', 'bank');
   }
   return v.district || v.primary || v.subjects || v.goods || v.people || v.missions || v.nearbyGigs ? v : undefined;

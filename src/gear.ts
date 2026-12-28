@@ -45,13 +45,13 @@ export type Gear = { attack: number; defence: number; firearm: boolean; items: s
 
 export async function gear(w: World, characterId: string): Promise<Gear> {
   const rows = await all(w.db,
-    `SELECT i.name, i.metadata AS m, s.metadata->>'upgrade' AS upgrade FROM equipment_slots q
+    `SELECT i.name, i.metadata AS m, s.metadata->>'upgrade' AS upgrade,s.condition_percent AS condition FROM equipment_slots q
      JOIN inventory_stacks s ON s.character_id=q.character_id AND s.item_id=q.item_id
      JOIN items i ON i.id=q.item_id WHERE q.character_id=$1 AND s.condition_percent>0`, [characterId]);
   const g: Gear = { attack: 0, defence: 0, firearm: false, items: [],kits:[],payBonus:0,trainingBonus:0 };
   for (const r of rows) {
-    g.attack += (r.m.attack ?? 0) + (r.upgrade === 'grip' ? 1 : 0);
-    g.defence += (r.m.defence ?? 0) + (r.upgrade === 'lining' ? 1 : 0);
+    g.attack += Math.ceil((Number(r.m.attack ?? 0) + (r.upgrade === 'grip' ? 1 : 0))*r.condition/100);
+    g.defence += Math.ceil((Number(r.m.defence ?? 0) + (r.upgrade === 'lining' ? 1 : 0))*r.condition/100);
     g.firearm ||= !!r.m.firearm;
     g.items.push(r.name);
   }
@@ -86,6 +86,7 @@ export async function confiscate(w: World, characterId: string, arrest: boolean)
     `SELECT i.id, i.name, s.quantity FROM inventory_stacks s JOIN items i ON i.id=s.item_id
      WHERE s.character_id=$1 AND (i.metadata ? 'illegal' OR (i.metadata ? 'licence' AND NOT $2))`, [characterId, keep]);
   for (const f of found) {
+    await w.db.query("UPDATE player_trade_offers SET status='cancelled' WHERE seller_id=$1 AND item_id=$2 AND status='open'",[characterId,f.id]);
     await w.db.query('DELETE FROM equipment_slots WHERE character_id=$1 AND item_id=$2', [characterId, f.id]);
     await w.db.query('DELETE FROM inventory_stacks WHERE character_id=$1 AND item_id=$2', [characterId, f.id]);
   }

@@ -12,7 +12,7 @@ import pg from 'pg';
 import { migrate } from './migrate.ts';
 import { seed, stableId } from './seed.ts';
 import { tick } from './tick.ts';
-import { handleMessage } from './chat.ts';
+import { handleMessage,sessionNick,syncNickname } from './chat.ts';
 import { feed, botFeed } from './events.ts';
 import { transaction } from './db.ts';
 import { lockWorld } from './engine.ts';
@@ -104,9 +104,17 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
   }
 
   async function claim(req: IncomingMessage) {
-    const username = field(await body(req), 'username', 32).toLowerCase();
+    const b=await body(req);
+    const username = field(b, 'username', 32).toLowerCase();
     if (!USER.test(username) || username === 'guest') throw new HttpError(400, 'bad username');
     const token = randomBytes(32).toString('base64url');
+    if(b.claimCode!==undefined){
+      if(typeof b.claimCode!=='string'||!(/^[a-f0-9]{32}$/i.test(b.claimCode)))throw new HttpError(400,'invalid link code');
+      const linked=await pool.query(`UPDATE player_tokens SET token_hash=$3,relay_reserved=false,claim_code_hash=NULL,claim_code_expires_at=NULL
+        WHERE provider=$1 AND username=$2 AND relay_reserved AND claim_code_hash=$4 AND claim_code_expires_at>now()`,[PROVIDER,username,sha(token),sha(b.claimCode.toLowerCase())]);
+      if(!linked.rowCount)throw new HttpError(409,'link code invalid or expired');
+      return {token};
+    }
     const r = await pool.query('INSERT INTO player_tokens(provider, username, token_hash) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
       [PROVIDER, username, sha(token)]);
     if (!r.rowCount) throw new HttpError(409, 'that name is already claimed');
@@ -250,6 +258,10 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       if (!Number.isSafeInteger(b.after) || Number(b.after) < 0 || !Array.isArray(b.online) || b.online.length > 100)
         throw new HttpError(400, 'bad event request');
       if(Array.isArray(b.levelUsers)){lease.roster=new Set(b.levelUsers.slice(0,100).filter((u):u is string=>typeof u==='string'&&USER.test(u.toLowerCase())).map(u=>u.toLowerCase()));lease.rosterAt=now;}
+      if(Array.isArray(b.roster)){
+        const roster=b.roster.slice(0,100).flatMap((u:any)=>typeof u?.username==='string'&&USER.test(u.username)&&sessionNick(u.nickname)?[{username:u.username,nick:sessionNick(u.nickname)}]:[]);
+        if(roster.length)await pool.query(`UPDATE characters c SET session_nick=r.nick FROM platform_identities p JOIN jsonb_to_recordset($3::jsonb) AS r(username text,nick text) ON p.provider_user_id=r.username WHERE c.account_id=p.account_id AND c.world_id=$1 AND c.city_id=$2 AND p.provider=$4 AND c.status<>'deleted' AND c.session_nick IS DISTINCT FROM r.nick`,[worldId,city.city_id,JSON.stringify(roster),PROVIDER]);
+      }
       const online = b.online.filter((u): u is string => typeof u === 'string' && USER.test(u) && u !== 'guest' && !activeOperators().has(u.toLowerCase()));
       return {...await botFeed(pool, worldId, city.city_id, PROVIDER, Number(b.after), online, {publicOnly:true, news:b.news!==false,homeAlerts:b.homeAlerts===true}),players:await levels(room,city.city_id,Array.isArray(b.levelUsers)?b.levelUsers:[])};
     }
@@ -262,17 +274,28 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     lease.commandTimes = lease.commandTimes.filter(t => now - t < 60_000);
     for (const [u,t] of lease.users) if (now - t >= 4000) lease.users.delete(u);
     for(const [u,t] of lease.naming)if(now-t>120000)lease.naming.delete(u);
-    const namedJoin=/^\?join\s+[A-Za-z][A-Za-z0-9 _-]{1,19}$/i.test(text);
+    const namedJoin=/^\?(?:join|hustle)(?:\s|$)/i.test(text);
     const namingFollowup=namedJoin&&lease.naming.has(user);
     if (lease.commandTimes.length >= 12 || lease.users.has(user)&&!namingFollowup) throw new HttpError(429, 'slow down');
     if(namingFollowup)lease.naming.delete(user);
     lease.commandTimes.push(now);
     lease.users.set(user, now);
-    // A recognized command from a new player starts naming, not automatic enrollment.
+    const issueLink=async()=>{
+      const code=randomBytes(16).toString('hex');
+      const r=await pool.query(`UPDATE player_tokens SET claim_code_hash=$3,claim_code_expires_at=now()+interval '30 minutes'
+        WHERE provider=$1 AND username=$2 AND relay_reserved`,[PROVIDER,user,sha(code)]);
+      return r.rowCount?code:null;
+    };
+    if(/^\?link$/i.test(text)){
+      if(publicOnly)throw new HttpError(400,'private replies unavailable');
+      const code=await issueLink();
+      return {reply:{text:code?'DAYZVIEW link code (30 min): '+code+' · Paste in extension Game server settings.':'No unlinked bot account. If you already linked, use your existing extension.',private:true,action:'player.link',ok:!!code}};
+    }
+    // First join or hustle creates an account; other commands show onboarding.
     // Check before reserving credentials or creating presence.
     const joining=/^\?join(?:\s|$)/i.test(text);
-    if(joining&&!namedJoin){lease.naming.set(user,now);return {reply:{text:onboardingText,private:false,action:'player.join',ok:false}};}
-    if(!joining){
+    const joiningHustle=/^\?hustle(?:\s+list)?$/i.test(text);
+    if(!joining&&!joiningHustle){
       const existing=(await pool.query(`SELECT 1 FROM characters c JOIN platform_identities p ON p.account_id=c.account_id
         WHERE p.provider=$1 AND p.provider_user_id=$2 AND c.world_id=$3 AND c.status<>'deleted'`,[PROVIDER,user,worldId])).rows[0];
       if(!existing){
@@ -290,23 +313,27 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       }
     }
     if(publicOnly&&!canUsePublicTransport(text)){
-      if(/^\?help(?:\s|$)/i.test(text))return {reply:{text:'🎮 '+wireCommand('join <gamename>')+' · '+wireCommand('hustle')+' · '+wireCommand('jobs')+' · '+wireCommand('map')+'. Personal details require PMs.',private:false,action:'help.get',ok:true}};
+      if(/^\?help(?:\s|$)/i.test(text))return {reply:{text:'🎮 '+wireCommand('join')+' · '+wireCommand('hustle')+' · '+wireCommand('jobs')+' · '+wireCommand('map')+'. Personal details require PMs.',private:false,action:'help.get',ok:true}};
       throw new HttpError(400,'private replies unavailable');
     }
     if (/^\?help(?:\s+full)?$/i.test(text)) {
       const full=/\sfull$/i.test(text);
-      const commands=full?[wireCommand('join <name>'),...COMMANDS.map(c=>usage(c))]:
-        ['join <gamename>','map','go <district>','hustle','gig <id>','jobs','apply <job>','work','me','bank','gear','academy','properties','home <id>','home status','vault','heist <target>','hospital','court','help full'].map(wireCommand);
+      const commands=full?[wireCommand('join'),...COMMANDS.map(c=>usage(c))]:
+        ['join','map','go <district>','hustle','gig <id>','jobs','apply <job>','work','me','bank','gear','academy','properties','home <id>','home status','vault','heist <target>','hospital','court','help full'].map(wireCommand);
       return {reply:{text:['📖 Commands',...commands].join('\n'),private:true,action:'help.get',ok:true}};
     }
     // Reserve bot-created usernames so an unauthenticated /players claim cannot take them.
     // Existing directly claimed players keep their token; bot relay is a trusted room operator.
-    await pool.query('INSERT INTO player_tokens(provider, username, token_hash) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+    await pool.query('INSERT INTO player_tokens(provider, username, token_hash,relay_reserved) VALUES ($1,$2,$3,true) ON CONFLICT DO NOTHING',
       [PROVIDER, user, sha(randomBytes(32).toString('base64url'))]);
     if (live(user)?.room !== room) await enter(user, room, {},true);
     const seat = await here(user, room,true);
-    const message = { provider: PROVIDER, userId: user, messageId: stableId('relay', room, user, messageId), text };
+    const message = { provider: PROVIDER, userId: user, messageId: stableId('relay', room, user, messageId), text,nickname:sessionNick(b.nickname)??undefined };
     const reply = await handleMessage(pool, worldId, message, { cityId: seat.city_id,...await gameplayOptions(room,message.text) });
+    if(reply?.welcome&&!publicOnly){
+      const code=await issueLink();
+      if(code)reply.welcome+='\nDAYZVIEW link code (30 min): '+code+' · Paste in extension Game server settings. [[link]] renews it.';
+    }
     // Use the authoritative channel policy, not the general presentation's private flag.
     return { reply:relayReply(reply,seat.name,publicOnly) };
   }
@@ -340,6 +367,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     }
     if (req.method === 'GET' && action === 'events') {
       const city = await here(user, room);
+      await syncNickname(pool,worldId,PROVIDER,user,url.searchParams.get('nickname'));
       const after = Number(url.searchParams.get('after') ?? 0);
       if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, 'bad cursor');
       return {...await feed(pool, worldId, city.city_id, PROVIDER, user, after),players:await levels(room,city.city_id,url.searchParams.getAll('levelUser'))};
@@ -355,7 +383,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       const city = await here(user, room);
       const text=field(b,'text',200);
       return { reply: await handleMessage(pool, worldId, {
-        provider: PROVIDER, userId: user, messageId: field(b, 'messageId', 100), text,
+        provider: PROVIDER, userId: user, messageId: field(b, 'messageId', 100), text,nickname:sessionNick(b.nickname)??undefined,
       }, { cityId: city.city_id,...await gameplayOptions(room,text) }) };
     }
     throw new HttpError(405, 'method not allowed');

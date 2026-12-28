@@ -7,6 +7,7 @@ const owned = async (ctx: Ctx, name: string) => {
   if (!item.metadata.slot) throw new GameError('NOT_EQUIPMENT');
   const s = await one(ctx.db, 'SELECT * FROM inventory_stacks WHERE character_id=$1 AND item_id=$2', [ctx.character.id, item.id]);
   if (!s) throw new GameError('INSUFFICIENT_ITEMS', { required: 1, held: 0 });
+  if(await one(ctx.db,"SELECT 1 FROM player_trade_offers WHERE seller_id=$1 AND item_id=$2 AND status='open'",[ctx.character.id,item.id]))throw new GameError('ITEM_ON_SALE');
   return { item, stack: s };
 };
 
@@ -17,7 +18,7 @@ export async function list(ctx: Ctx) {
      LEFT JOIN equipment_slots q ON q.character_id=s.character_id AND q.item_id=s.item_id
      WHERE s.character_id=$1 AND i.metadata ? 'slot' ORDER BY i.name`, [ctx.character.id]);
   const {attack,defence,kits,payBonus,trainingBonus}=await stats(ctx,ctx.character.id);
-  return { items, licence: await licensed(ctx, ctx.character.id),attack,defence,kits,payBonus,trainingBonus };
+  return { items, licence: await licensed(ctx, ctx.character.id),attack,defence,kits,payBonus,trainingBonus,maxHealth:ctx.character.max_health };
 }
 
 export async function equip(ctx: Ctx, p: Params) {

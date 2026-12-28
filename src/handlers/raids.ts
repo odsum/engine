@@ -19,15 +19,15 @@ const cooldown=(ctx:Ctx,id:string,key:string,seconds:number)=>ctx.db.query(`INSE
  VALUES ($1,$2,now()+make_interval(secs=>$3::int)) ON CONFLICT(character_id,action_key) DO UPDATE SET available_at=EXCLUDED.available_at`,[id,key,Math.max(1,Math.floor(seconds))]);
 const setRaidReady=(ctx:Ctx,kind:'home'|'business',id:string,seconds:number)=>ctx.db.query(
   kind==='home'?'UPDATE property_deeds SET raid_ready_at=now()+make_interval(secs=>$2::int) WHERE id=$1':'UPDATE businesses SET raid_ready_at=now()+make_interval(secs=>$2::int) WHERE id=$1',[id,Math.max(1,Math.floor(seconds))]);
-const propertyTarget=(ctx:Ctx,name:string)=>one(ctx.db,`SELECT c.*,d.id AS deed_id,d.raid_ready_at,d.alarm_installed,d.patrol_until,now() AS observed_at,p.name AS property_name,di.id AS home_district_id,di.slug AS home_slug,di.name AS home_district,
+const propertyTarget=(ctx:Ctx,name:string)=>one(ctx.db,`SELECT c.*,COALESCE(c.session_nick,c.name) AS name,d.id AS deed_id,d.raid_ready_at,d.alarm_installed,d.patrol_until,now() AS observed_at,p.name AS property_name,di.id AS home_district_id,di.slug AS home_slug,di.name AS home_district,
     di.shortcut AS travel_code, c.last_played_at>now()-make_interval(secs=>$4::int) AS recently_active
     FROM characters c JOIN player_accounts a ON a.id=c.account_id
     JOIN property_deeds d ON d.character_id=c.id AND d.city_id=c.city_id AND d.is_home
     JOIN property_definitions p ON p.world_id=c.world_id AND p.property_key=d.property_key
     JOIN districts di ON di.city_id=c.city_id AND di.slug=p.district_slug
     WHERE c.world_id=$1 AND c.city_id=$2 AND c.status='active' AND a.status='active' AND NOT a.is_npc
-    AND (lower(c.name)=lower($3) OR EXISTS(SELECT 1 FROM platform_identities i WHERE i.account_id=c.account_id AND lower(i.provider_user_id)=lower($3)))
-    ORDER BY (lower(c.name)=lower($3)) DESC,c.id LIMIT 1`,[ctx.character.world_id,ctx.character.city_id,name,ctx.config.npcRecentSeconds]);
+    AND (lower(c.name)=lower($3) OR lower(c.session_nick)=lower($3) OR EXISTS(SELECT 1 FROM platform_identities i WHERE i.account_id=c.account_id AND lower(i.provider_user_id)=lower(ltrim($3,'@'))))
+    ORDER BY EXISTS(SELECT 1 FROM platform_identities i WHERE i.account_id=c.account_id AND lower(i.provider_user_id)=lower(ltrim($3,'@'))) DESC,c.id LIMIT 1`,[ctx.character.world_id,ctx.character.city_id,name,ctx.config.npcRecentSeconds]);
 const businessTarget=(ctx:Ctx,name:string)=>one(ctx.db,`SELECT b.*,d.name AS district_name,d.slug,d.shortcut AS travel_code,
     EXISTS(SELECT 1 FROM bank_locations l WHERE l.business_id=b.id AND l.active) AS bank
     FROM businesses b JOIN districts d ON d.id=b.district_id

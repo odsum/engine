@@ -41,7 +41,7 @@ test('room relay requires a scoped key, holds a single lease and validates reque
     const help=await call('alpha','command',key,'one',{username:'new_player',text:'?help',messageId:'3'});
     assert.equal(help.status,200);
     assert.equal(help.body.reply.private,true);
-    assert.match(help.body.reply.text,/\?join <gamename>/);
+    assert.match(help.body.reply.text,/\?join or \?hustle/);
     assert.equal(help.body.reply.ok,false);
     for(const [idx,text] of ['?bank','?bag','?deposit 50'].entries()){
       const blocked=await call('alpha','command',key,'one',{username:'public_player'+idx,text,messageId:'blocked'+idx,publicOnly:true});
@@ -94,14 +94,14 @@ test('dashboard is room-key scoped and returns only public city roster, NPCs and
     if(sql.startsWith('SELECT r.city_id'))return {rows:[{city_id:'city',name:'alpha'}]};
     if(sql.includes('max(id)'))return {rows:[{n:5}]};
     if(sql.startsWith('SELECT c.name,c.status'))return {rows:[{name:'Alpha',status:'active',world_status:'active',secret:'hidden'}]};
-    if(sql.includes('SELECT c.name,c.npc_role,a.is_npc'))return {rows:[
+    if(sql.includes('SELECT COALESCE(c.session_nick,c.name) AS name,c.npc_role,a.is_npc'))return {rows:[
       {name:'Player One',username:'player1',district_slug:'market',is_npc:false,balance:98765,health:7},
       {name:'Host Avatar',username:'host1',district_slug:'market',is_npc:false},
       {name:'Shopkeeper',district_slug:'market',district:'Market',is_npc:true,npc_status:'active',npc_job:'Merchant',wallet:77777}
     ]};
     if(sql.startsWith('SELECT slug,name'))return {rows:[{slug:'market',name:'Market',security_rating:50,economic_rating:80}]};
     if(sql.includes('count(*) FROM businesses'))return {rows:[{businesses:2,missions_available:3,missions_active:1,public_events:4}]};
-    if(sql.includes('SELECT c.name,c.level,c.experience'))return {rows:[{name:'Player One',level:2,xp:125,job:'City Councillor',wallet:98765}]};
+    if(sql.includes('SELECT COALESCE(c.session_nick,c.name) AS name,c.level,c.experience'))return {rows:[{name:'Player One',level:2,xp:125,job:'City Councillor',wallet:98765}]};
     if(sql.includes('SELECT DISTINCT ON (s.skill_key)'))return {rows:[{name:'Player One',skill_key:'civic',xp:40}]};
     if(sql.includes('FROM city_election_candidates'))return {rows:[]};
     if(sql.includes('event_type AS type')){

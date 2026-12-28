@@ -56,7 +56,7 @@ test('typos, subcommands and missing parameters return bounded registry usage an
   assert.equal(commandSuggestions('?bank withdra')[0],'?bank withdraw <amount>');
   assert.deepEqual(commandSuggestions('?buy'),['?buy <item> [quantity]']);
   assert.ok(commandSuggestions('?heist').includes('?heist plan'));
-  assert.equal(commandSuggestions('?rob bank')[0],'?heist plan');
+  assert.equal(commandSuggestions('?rob')[0],'?rob <target>');
   assert.deepEqual(commandSuggestions('?zzzzzzzzzz'),['?help full']);
   assert.deepEqual(commandSuggestions({action:'shop.buy',parameters:{}}),['?buy <item> [quantity]']);
 });

@@ -1,3 +1,4 @@
+import {gear as equippedGear} from './gear.ts';
 // Server-only city encounters. The tick already holds the world transaction lock.
 import { all, one, between, balance, transfer, npcPocket, wallet, emit, grantXp, system, type Character, type World } from './core.ts';
 import { affinityWeight, remember } from './relationships.ts';
@@ -131,7 +132,8 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
         if(victim){
           const moved={...crook,district_id:victim.district_id};
           await w.db.query('UPDATE characters SET district_id=$2 WHERE id=$1',[crook.id,victim.district_id]);
-          const success=w.rng()<robberyChance(victim.security_rating);
+          const defence=(await equippedGear(w,victim.id)).defence;
+          const success=w.rng()<Math.max(.05,robberyChance(victim.security_rating)-defence*.02);
           let loss=0;
           if(success && victim.is_npc){
             // NPC virtual pocket money is funded once on first robbery. Subsequent

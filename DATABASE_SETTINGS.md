@@ -189,3 +189,11 @@ display names or prices. Default weapon shortcuts are 26–29; any occupied
 custom shortcut remains untouched. Kingpin crew names and starting levels
 for future cities come from the blueprint NPC entries. Do not rerun seeding
 to reset a live city.
+
+### Street Market and short display codes (migration 018)
+
+- `businesses` and `game_blueprints.payload.BUSINESSES` hold the Street Market location; the business must be open in the player's district for buying/listing.
+- `player_trade_offers` stores reserved quantity, integer unit price, condition, upgrade metadata and status. `market_purchases` records every completed unit purchase. Payment uses the existing ledger with no marketplace commission. Do not modify open reservations directly; use engine commands.
+- `short_code_cursor` allocates 1–100 per city (gig, case, trade) or per character (plot). Partial unique indexes protect live codes. Completed entries retain historical codes and immutable IDs.
+- `characters.session_nick` is display-only; `platform_identities` remains authoritative. `characters.base_max_health` is the unarmoured ceiling; item `metadata.healthBonus`, or three times `metadata.defence` when absent, drives the equipped condition-adjusted HP bonus (capped at 100). Health changes proportionally when the ceiling changes.
+- `player_tokens.relay_reserved` and hashed expiring claim codes support secure in-room linking for newly bot-created accounts; do not set legacy rows claimable without verifying the owner.

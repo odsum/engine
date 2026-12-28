@@ -1,4 +1,5 @@
 import { wireCommand } from './command-text.ts';
+import * as trade from './handlers/trade.ts';
 import * as power from './handlers/power.ts';
 import * as city from './handlers/city.ts';
 import * as jobs from './handlers/jobs.ts';
@@ -38,7 +39,7 @@ function def(usage: string, name: string, description: string, type: 'query' | '
 export const COMMANDS: Command[] = [
   def('help', 'help.get', 'Quick start guide', 'query', async () => ({})),
   def('help full', 'help.full', 'List commands', 'query', async () => ({
-    commands: [wireCommand('join <name>'),...COMMANDS.map(c=>usage(c))] })),
+    commands: [wireCommand('join'),...COMMANDS.map(c=>usage(c))] })),
   def('profile|me', 'profile.get', 'Your character', 'query', city.profile),
   def('inventory|inv|bag|bags', 'inventory.list', 'Your items', 'query', city.inventory),
   def('map', 'city.map', 'Districts', 'query', city.map),
@@ -56,7 +57,15 @@ export const COMMANDS: Command[] = [
   def('shop', 'shop.list', 'Goods here', 'query', city.shop),
   // Optional quantity follows the item name in text.
   def('buy', 'shop.buy', 'Buy an item', 'mutation', city.buy, { item: str, quantity: qty }),
-  def('sell', 'shop.sell', 'Sell an item', 'mutation', city.sell, { item: str, quantity: qty }),
+  def('pawn|shop sell', 'shop.sell', 'Sell an item', 'mutation', city.sell, { item: str, quantity: qty }),
+  def('market|street market', 'market.list', 'Downtown Street Market · used player goods', 'query', trade.list,{page:qty}),
+  def('sell|market sell', 'market.sell', 'List one item for a price at Street Market', 'mutation', trade.sell, {item:str,price:num,quantity:qty}),
+  def('market buy|buy listing', 'market.buy', 'Buy a player listing', 'mutation', trade.buy, {offer_id:num}),
+  def('market take', 'market.take', 'Quick-buy lowest price item, random seller on ties', 'mutation', trade.quickBuy, {item:str,max_price:qty}),
+  def('market cancel|unsell', 'market.cancel', 'Remove your listing', 'mutation', trade.cancel, {offer_id:num}),
+  def('gift item', 'trade.item', 'Give an item to another player', 'mutation', trade.giftItem, {target:str,item:str}),
+  def('gift', 'trade.gift', 'Give cash to another player', 'mutation', trade.gift, {target:str,amount:num}),
+  def('transfer|bank transfer', 'trade.transfer', 'Transfer bank funds to another player', 'mutation', trade.bankTransfer, {target:str,amount:num}),
   def('use', 'item.use', 'Use an item', 'mutation', city.use, { item: str }),
   def('bank', 'bank.balance', 'Your bank and wallet balance', 'query', city.profile),
   def('bank deposit|deposit', 'bank.deposit', 'Bank cash', 'mutation', city.deposit, { amount: num }),
@@ -107,7 +116,7 @@ export const COMMANDS: Command[] = [
   def('hustle accept|accept', 'hustle.accept', 'Accept a mission', 'mutation', hustle.accept, { mission_id: num }, { cooldownKey: 'acceptCooldownSeconds' }),
   def('hustle complete|deliver', 'hustle.complete', 'Complete a mission', 'mutation', hustle.complete, { mission_id: num }),
   def('fight', 'crime.fight', 'Attack someone here', 'mutation', crime.fight, { target: str }, { cooldownKey: 'crimeCooldownSeconds' }),
-  def('mug', 'crime.mug', 'Rob someone here', 'mutation', crime.mug, { target: str }, { cooldownKey: 'crimeCooldownSeconds' }),
+  def('mug|rob', 'crime.mug', 'Rob someone here', 'mutation', crime.mug, { target: str }, { cooldownKey: 'crimeCooldownSeconds' }),
   def('steal', 'crime.steal', 'Shoplift here', 'mutation', crime.steal, {}, { cooldownKey: 'crimeCooldownSeconds' }),
   def('heist house', 'heist.house', 'Raid a player home in this district', 'mutation', raids.house, {target:str}),
   def('heist business', 'heist.business', 'Raid a local business', 'mutation', raids.business, {target:str}),
@@ -149,17 +158,21 @@ function parseText(text: string): { command: Command; raw: Record<string, unknow
   const raw: Record<string, unknown> = {};
   // A trailing number fills an optional integer, so names with spaces still work.
   const last = names.at(-1);
-  if (last && hit.command.parameters[last].optional && (args.length > 1 || names.length === 1 && args.length === 1) && parts.at(-1)?.[1]===undefined && /^\d+$/.test(args.at(-1)!)) {
+  if (last && hit.command.parameters[last].optional && args.length>=names.length && (hit.command.name!=='market.sell'||/^\d+(?:\.\d+)?$/.test(args.at(-2)??'')) && (args.length > 1 || names.length === 1 && args.length === 1) && parts.at(-1)?.[1]===undefined && /^\d+$/.test(args.at(-1)!)) {
     raw[last] = Number(args.pop());
   }
   const required = names.filter((n) => !hit.command.parameters[n].optional);
   if (args.length > required.length) {
     const tail = required.at(-1);
+    if (required.length===2 && ['price','amount'].includes(tail??'') && hit.command.parameters[required[0]].type==='string') {
+      args=[args.slice(0,-1).join(' '),args.at(-1)!];
+    } else {
     if (!tail || hit.command.parameters[tail].type !== 'string') throw new GameError('INVALID_ARGUMENT', { reason: 'too many arguments' });
     args = [...args.slice(0, required.length - 1), args.slice(required.length - 1).join(' ')];
+    }
   }
   args.forEach((v, i) => {
-    raw[required[i]] = hit.command.parameters[required[i]].type === 'integer' && /^\d+$/.test(v) ? Number(v) : v;
+    raw[required[i]] = hit.command.parameters[required[i]].type === 'integer' && (/^\d+$/.test(v)||((required[i]==='price'||required[i]==='amount'&&hit.command.category==='trade')&&/^\d+(?:\.\d+)?$/.test(v))) ? Number(v) : v;
   });
   return { command: hit.command, raw };
 }
@@ -179,13 +192,16 @@ export function parse(input: Input): Parsed {
   const params: Params = {};
   for (const [name, rule] of Object.entries(command.parameters)) {
     let v = raw[name];
+    if((name==='price'||name==='amount'&&command!.category==='trade')&&typeof v==='number'&&Number.isFinite(v))v=Math.floor(v);
     if(name==='district'||name==='item'){
+      if(typeof v==='string'&&/^#\d+$/.test(v))v=v.slice(1);
       if((typeof v==='string'||typeof v==='number')&&/^\d+$/.test(String(v))){
         if(!Number.isSafeInteger(Number(v))||Number(v)<1||Number(v)>2147483647)throw new GameError(name==='district'?'UNKNOWN_PLACE':'ITEM_NOT_FOUND');
         v=String(Number(v));
       }
     }
     if (v === undefined && rule.optional) continue;
+    if(['mission_id','case_id','plot','offer_id'].includes(name)&&typeof v==='number'&&v>100)throw new GameError('INVALID_ARGUMENT',{parameter:name});
     const ok = rule.type === 'integer' ? Number.isSafeInteger(v) && (v as number) >= 1 && (v as number) <= 1_000_000_000
       : typeof v === 'string' && v.trim().length > 0 && v.length <= 60;
     if (!ok) throw new GameError('INVALID_ARGUMENT', { parameter: name });
@@ -211,7 +227,7 @@ export function commandSuggestions(input:Input):string[]{
     return c?[usage(c)]:[wireCommand('help full')];
   }
   const tokens=input.trim().slice(1).toLowerCase().split(/\s+/).slice(0,2).map(v=>v.slice(0,40));
-  if(tokens[0]==='join')return [wireCommand('join <name>')];
+  if(tokens[0]==='join')return [wireCommand('join')];
   const options=COMMANDS.flatMap(c=>c.aliases.map(alias=>({c,alias,words:alias.split(' ')})));
   const exact=options.filter(o=>o.words.every((w,i)=>tokens[i]===w)).sort((a,b)=>b.words.length-a.words.length)[0];
   const family=options.filter(o=>o.words.length>1&&o.words[0]===tokens[0]);
@@ -225,7 +241,7 @@ export function commandSuggestions(input:Input):string[]{
   if(exact)return [usage(exact.c,exact.alias)];
   const intent:Record<string,string[]>={rob:['heist plan','mug','steal'],robbery:['heist plan','mug'],job:['jobs','apply','work'],hire:['apply','jobs'],heal:['hospital','hospital treat','use'],jail:['court','bail'],money:['bank','deposit','withdraw'],rank:['ranks','career'],mission:['hustle','gig'],missions:['hustle','gig'],traveling:['travel','map'],propertys:['properties'],realestate:['properties','property buy'],jon:['join'],signup:['join'],register:['join']};
   const aliases=intent[tokens[0]];
-  if(aliases)return aliases.map(alias=>alias==='join'?wireCommand('join <name>'):usage(options.find(o=>o.alias===alias)!.c,alias));
+  if(aliases)return aliases.map(alias=>alias==='join'?wireCommand('join'):usage(options.find(o=>o.alias===alias)!.c,alias));
   const ranked=options.map(o=>({...o,score:distance(tokens[0]??'',o.words[0])})).filter(o=>o.score<=Math.min(3,Math.max(1,Math.floor((tokens[0]?.length??0)/3)))).sort((a,b)=>a.score-b.score||a.words.length-b.words.length);
   const seen=new Set<string>();
   const suggestions:string[]=[];
