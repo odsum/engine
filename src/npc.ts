@@ -1,3 +1,4 @@
+import {protectBusinesses,retaliate} from './npc-protection.ts';
 import {advanceNpcEconomy} from './npc-economy.ts';
 import {mugValuable} from './valuables.ts';
 import {gear as equippedGear} from './gear.ts';
@@ -30,8 +31,8 @@ async function victimCooldown(w:World,v:Character) {
 // Each city cycle can advance one autonomous resident. Persistent wallet, XP,
 // and organization membership are the NPC's goals; no ephemeral random rank.
 export function npcGoal(role:string, level:number, cash:number, crew:boolean, creationCost:number){
-  if(role==='criminal'||role==='kingpin')return crew?'recruit':level>=3&&cash>=creationCost?'found':'build';
-  return role==='police'?'patrol':role==='boss'?'enterprise':'career';
+  if(role==='criminal'||role==='kingpin'||role==='boss')return crew?'recruit':level>=3&&cash>=creationCost?'found':'build';
+  return role==='police'?'patrol':'career';
 }
 async function advanceResident(w:World, residents:Resident[], activeIds:string[]){
   if(w.rng()>=.55)return;
@@ -69,8 +70,8 @@ async function advanceResident(w:World, residents:Resident[], activeIds:string[]
       AND NOT EXISTS(SELECT 1 FROM npc_relationships r WHERE r.npc_character_id=$3 AND r.other_character_id=c.id AND r.affinity<=-20)
       AND NOT EXISTS(SELECT 1 FROM organization_members m WHERE m.character_id=c.id AND (m.status IN ('active','invited') OR m.organization_id=$5))
       AND NOT EXISTS(SELECT 1 FROM police_officers o WHERE o.character_id=c.id AND o.status='active')
-      ORDER BY c.id LIMIT 20`,[npc.city_id,npc.district_id,npc.id,activeIds,team.id]);
-    const target=pick(w,candidates);if(!target)return;
+      ORDER BY EXISTS(SELECT 1 FROM employment_records e JOIN job_definitions j ON j.id=e.job_id WHERE e.character_id=c.id AND e.status='active' AND j.job_key='dealer') DESC,c.id LIMIT 20`,[npc.city_id,npc.district_id,npc.id,activeIds,team.id]);
+    const target=weightedTarget(w.rng,candidates,(r:any)=>r.npc_role==='criminal'?3:1);if(!target)return;
     const joined=target.is_npc?'active':'invited';
     const result=await w.db.query(`INSERT INTO organization_members(organization_id,character_id,role_id,status)
       SELECT $1,$2,id,$3::text FROM organization_roles WHERE organization_id=$1 AND role_key='member' ON CONFLICT DO NOTHING`,[team.id,target.id,joined]);
@@ -111,7 +112,9 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
       [worldId,city.id,scope.activeAccountIds??null,w.config.npcRecentSeconds,w.config.npcNewPlayerGraceSeconds]);
     const activeIds=activity.map(r=>r.id);
     const eligibleIds=new Set<string>(activity.filter(r=>r.vulnerable).map(r=>r.id));
-    const crook=pick(w,crooks);
+    await protectBusinesses(w,city.id);
+    const reprisal=await retaliate(w,city.id,[...eligibleIds]);
+    const crook=reprisal?undefined:pick(w,crooks);
     if(crook && w.rng()<w.config.npcCrimeChance){
       const open=await one(w.db,`SELECT count(*) AS n FROM police_case_suspects s JOIN police_cases k ON k.id=s.case_id
         WHERE s.character_id=$1 AND k.status IN ('open','active')`,[crook.id]);
@@ -166,12 +169,22 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
     // NPC police work real city cases. At most one patrol intervention per cycle.
     // Heavily wanted active players can be arrested on patrol, but offline users
     // and hosts are excluded. NPC criminals remain eligible while jailed NPCs do not.
-    if(w.rng()>=w.config.npcArrestChance)continue;
-    const officer=await one(w.db,`SELECT o.id,c.id AS character_id,c.name FROM police_officers o JOIN characters c ON c.id=o.character_id
+    const officers=await all(w.db,`SELECT o.id,c.id AS character_id,c.name,c.district_id FROM police_officers o JOIN characters c ON c.id=o.character_id
       JOIN player_accounts a ON a.id=c.account_id JOIN police_departments d ON d.id=o.department_id
       WHERE d.city_id=$1 AND c.city_id=$1 AND c.status='active' AND a.is_npc AND c.npc_role='police' AND a.status='active' AND o.status='active'
-      ORDER BY c.id LIMIT 1`,[city.id]);
-    if(!officer)continue;
+      ORDER BY c.id`,[city.id]);
+    if(!officers.length)continue;
+    const districts=await all(w.db,'SELECT id,slug FROM districts WHERE city_id=$1 ORDER BY id',[city.id]);
+    const station=districts.find(d=>d.slug===w.config.policeStationDistrict)??districts[0];
+    const patrol=pick(w,officers);
+    for(const o of officers){
+      const destination=o===patrol?pick(w,districts):station;
+      if(destination&&destination.id!==o.district_id){
+        await w.db.query('UPDATE characters SET district_id=$2 WHERE id=$1',[o.character_id,destination.id]);
+        o.district_id=destination.id;
+      }
+    }
+    if(w.rng()>=w.config.npcArrestChance)continue;
     const suspects=await all(w.db,`SELECT c.*,a.is_npc,COALESCE(ws.wanted_stars,0) AS wanted,k.case_id,k.suspicion_score
       FROM characters c JOIN player_accounts a ON a.id=c.account_id
       LEFT JOIN wanted_status ws ON ws.character_id=c.id
@@ -179,13 +192,14 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
         WHERE s.character_id=c.id AND pc.city_id=c.city_id AND pc.status IN ('open','active') AND s.status<>'cleared' AND pc.opened_at<=now()-interval '60 seconds'
         ORDER BY s.suspicion_score DESC,s.case_id LIMIT 1) k ON true
       WHERE c.world_id=$1 AND c.city_id=$2 AND c.status='active' AND a.status='active'
-      AND ( (a.is_npc AND c.npc_role IN ('criminal','kingpin')) OR (NOT a.is_npc AND c.id=ANY($3::uuid[])) )
-      AND (COALESCE(ws.wanted_stars,0)>=3 OR k.case_id IS NOT NULL)
+      AND ( (a.is_npc AND c.npc_role IN ('criminal','kingpin','boss')) OR (NOT a.is_npc AND c.id=ANY($3::uuid[])) )
+      AND c.district_id=ANY($4::uuid[]) AND k.case_id IS NOT NULL
       ORDER BY (COALESCE(ws.wanted_stars,0)>=3) DESC,a.is_npc DESC,k.suspicion_score DESC NULLS LAST,c.id LIMIT 1`,
-      [worldId,city.id,activeIds]);
+      [worldId,city.id,activeIds,officers.map(o=>o.district_id)]);
     const suspect=suspects[0];
     if(!suspect)continue;
-    await w.db.query('UPDATE characters SET district_id=$2 WHERE id=$1',[officer.character_id,suspect.district_id]);
+    const officer=pick(w,officers.filter(o=>o.district_id===suspect.district_id));
+    if(!officer)continue;
     if(suspect.wanted<3 && suspect.suspicion_score<w.config.arrestSuspicion){
       const score=Math.min(100,suspect.suspicion_score+25);
       await w.db.query(`UPDATE police_case_suspects SET suspicion_score=$3::integer,status=CASE WHEN $3::integer >= $4::integer THEN 'prime_suspect' ELSE 'active_suspect' END,updated_at=now()

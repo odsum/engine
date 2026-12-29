@@ -23,7 +23,7 @@ test('installer blueprint is complete and matches rule fallbacks',()=>{
   const npcDefaults=economyMigration.match(/UPDATE worlds SET config=jsonb_build_object\(([\s\S]*?)\)\|\|config/);
   assert.ok(npcDefaults);
   const npcAdded=Object.fromEntries([...npcDefaults[1].matchAll(/'([a-zA-Z0-9]+)',(true|false|\d+)/g)].map(m=>[m[1],m[2]==='true'?true:m[2]==='false'?false:Number(m[2])]));
-  assert.deepEqual({...data.DEFAULTS,npcTalkCooldownSeconds:300,...added,...npcAdded},DEFAULTS);
+  assert.deepEqual({...data.DEFAULTS,npcTalkCooldownSeconds:300,...added,...npcAdded,policeCaseSeconds:300,policeBankCaseSeconds:900,policeRepeatCaseSeconds:900,policeRepeatWindowSeconds:1800,policeStationDistrict:"downtown"},DEFAULTS);
   assert.equal(new Set(data.ITEMS.map(i=>i.shortcut)).size,data.ITEMS.length);
   assert.equal(new Set(data.DISTRICTS.map(d=>d.shortcut)).size,data.DISTRICTS.length);
   for(const j of data.JOBS)assert.ok(data.SKILLS.some(s=>s.key===j.skill));

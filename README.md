@@ -4,9 +4,13 @@ A persistent multiplayer text RPG. The Node.js engine owns the game rules, datab
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.17.34 — City Life** (migrations through 021).
+This edition pairs with DAYZVIEW **0.17.35 — Milestone** (migrations through 022).
 
 ![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
+
+## Game wiki
+
+[HU$TLE City Wiki](docs/wiki/Home.md) — the canonical guide to the city, characters, items, careers, economy, law and commands.
 
 ## 1. Choose how to play
 

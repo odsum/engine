@@ -1,5 +1,5 @@
 import { GameError } from '../errors.ts';
-import { one, all, audit, stars, transfer, wallet, system, type Ctx, type Params } from '../core.ts';
+import { one, all, audit, emit, stars, transfer, wallet, system, type Ctx, type Params } from '../core.ts';
 import { UPGRADES, findItem, licensed, gear as stats } from '../gear.ts';
 
 const owned = async (ctx: Ctx, name: string) => {
@@ -27,6 +27,12 @@ export async function equip(ctx: Ctx, p: Params) {
   if (ctx.character.level < (item.metadata.level ?? 1)) throw new GameError('LEVEL_TOO_LOW', { required: item.metadata.level });
   await ctx.db.query(`INSERT INTO equipment_slots VALUES ($1,$2,$3) ON CONFLICT (character_id, slot) DO UPDATE SET item_id=EXCLUDED.item_id`,
     [ctx.character.id, item.metadata.slot, item.id]);
+  if(item.metadata.valuable){
+    const allowed=await ctx.db.query(`INSERT INTO cooldowns(character_id,action_key,available_at)
+      VALUES($1,'news.luxury',now()+interval '1 hour') ON CONFLICT(character_id,action_key)
+      DO UPDATE SET available_at=EXCLUDED.available_at WHERE cooldowns.available_at<=now() RETURNING action_key`,[ctx.character.id]);
+    if(allowed.rowCount)await emit(ctx,ctx.character,'city.luxury.sighting',`💎 Word on the street: ${ctx.character.name} was spotted wearing ${item.name}.`,'public');
+  }
   return { item: item.name };
 }
 

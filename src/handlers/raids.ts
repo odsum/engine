@@ -1,3 +1,4 @@
+import {rememberBusinessRaid} from '../npc-protection.ts';
 // Fictional one-command encounters. No real-world tactics: only virtual
 // stats, randomized outcomes, police cases, and bounded transfers.
 import {remember} from '../relationships.ts';
@@ -34,7 +35,7 @@ const propertyTarget=(ctx:Ctx,name:string)=>one(ctx.db,`SELECT c.*,a.is_npc,COAL
     WHERE c.world_id=$1 AND c.city_id=$2 AND c.status='active' AND a.status='active'
     AND (lower(c.name)=lower($3) OR lower(c.session_nick)=lower($3) OR (a.is_npc AND lower(replace(c.name,'"',''))=lower($3)) OR EXISTS(SELECT 1 FROM platform_identities i WHERE i.account_id=c.account_id AND lower(i.provider_user_id)=lower(ltrim($3,'@'))))
     ORDER BY EXISTS(SELECT 1 FROM platform_identities i WHERE i.account_id=c.account_id AND lower(i.provider_user_id)=lower(ltrim($3,'@'))) DESC,c.id LIMIT 1`,[ctx.character.world_id,ctx.character.city_id,name,ctx.config.npcRecentSeconds]);
-const businessTarget=(ctx:Ctx,name:string)=>one(ctx.db,`SELECT b.*,d.name AS district_name,d.slug,d.shortcut AS travel_code,
+const businessTarget=(ctx:Ctx,name:string)=>one(ctx.db,`SELECT b.*,d.name AS district_name,d.slug,d.shortcut AS travel_code,d.security_rating,
     EXISTS(SELECT 1 FROM bank_locations l WHERE l.business_id=b.id AND l.active) AS bank
     FROM businesses b JOIN districts d ON d.id=b.district_id
     WHERE b.city_id=$1 AND b.status='open' AND (lower(b.name)=lower($2) OR lower(b.business_key)=lower($2))
@@ -108,7 +109,8 @@ async function shopRaid(ctx:Ctx,b:any){
   if(safeWait(b.raid_ready_at))throw new GameError('RAID_PROTECTED');
   const c=ctx.character;await settleEffects(ctx,c.world_id);
   const me=await gear(ctx,c.id);
-  const status=raidResult(ctx.rng(),c.level+me.attack*.3-4,true,false);
+  const security=Math.max(0,Math.min(100,Number(b.security_rating)||0))/100;
+  const status=raidResult(ctx.rng(),c.level+me.attack*.3-4,true,false,{reduceWin:security*.12,increaseCatch:security*.15});
   let total=0,loot:string|undefined;
   if(status==='success'){
     total=Math.max(0,Math.min(await balance(ctx,c.world_id,{kind:'business',key:b.id}),Math.floor(ctx.config.businessRaidCashCap)));
@@ -124,6 +126,7 @@ async function shopRaid(ctx:Ctx,b:any){
   await wear(ctx,c.id);await cooldown(ctx,c.id,'heist',ctx.config.heistCooldownSeconds);
   await setRaidReady(ctx,'business',b.id,ctx.config.businessRaidCooldownSeconds);
   const crimeId=await recordCrime(ctx,c,'business_robbery',status,50,true,undefined,{businessId:b.id,loss:total,item:loot});
+  await rememberBusinessRaid(ctx,b.id);
   const arrest=await arrestIfCaught(ctx,crimeId,status);
   await emit(ctx,c,'crime.business_raid',`🚨 ${b.name} raid: ${status==='arrested'?'suspect arrested':status==='success'?'police investigating':'attempt stopped'}.`,'public');
   return {kind:'business',target:b.name,business:b.business_key,status,total,loot,district:b.slug,arrested:!!arrest,police:true};

@@ -48,10 +48,10 @@ export async function feed(pool: pg.Pool, worldId: string, cityId: string, provi
     const { rows } = await db.query(
       `SELECT * FROM game_events WHERE world_id=$1 AND id>$2 AND (city_id=$3 OR visibility <> 'public') ORDER BY id LIMIT 50`,
       [worldId, after, cityId]);
-    const events: { id: number; type: string; text: string; private?:boolean }[] = [];
+    const events: { id: number; type: string; text: string; at?:string; private?:boolean }[] = [];
     for (const e of rows) {
       const d = await route(db, provider, e);
-      if (d && (d.room || d.to.includes(userId))) events.push({ id: d.id, type: d.type, text: d.text, ...(!d.room?{private:true}:{}) });
+      if (d && (d.room || d.to.includes(userId))) events.push({ id: d.id, type: d.type, text: d.text, at: e.created_at?.toISOString?.(), ...(!d.room?{private:true}:{}) });
     }
     return { events, cursor: rows.at(-1)?.id ?? after };
   });

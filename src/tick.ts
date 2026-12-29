@@ -1,3 +1,4 @@
+import {expirePoliceCases} from './police-cases.ts';
 // The world's heartbeat: run every 30 to 60 seconds. Safe to run again at any time.
 import type pg from 'pg';
 import { transaction } from './db.ts';
@@ -45,7 +46,7 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options & Np
         WHERE district_id=$1 AND item_id=$2`, [m.district_id, m.item_id, price, w.config.demandPerHour]);
     }
 
-    // Wanted heat fades in whole minutes; open cases stay open.
+    // Wanted heat fades in whole minutes; active pursuit expires separately.
     await db.query(
       `UPDATE wanted_status s SET heat_score=GREATEST(0, s.heat_score - m.n*$2::int),
          wanted_stars=wanted_stars_for_heat(GREATEST(0, s.heat_score - m.n*$2::int)),
@@ -58,6 +59,7 @@ export async function tick(pool: pg.Pool, worldId: string, options: Options & Np
     await db.query(`UPDATE business_inventory SET quantity=LEAST(20, quantity+2) WHERE quantity<20 AND unit_price_minor>0
       AND business_id IN (SELECT id FROM businesses WHERE world_id=$1)`, [worldId]);
 
+    await expirePoliceCases(w,worldId);
     await simulateCity(w,worldId,options);
     await refreshGigBoard(db,worldId,w.config.districtGigLimit,w.config.gigOfferSeconds);
     await rotateChallenges(w,worldId,options.activeCityIds);

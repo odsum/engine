@@ -59,7 +59,7 @@ test('NPC patrol raises suspicion with integer parameters when a case needs furt
       calls.push({sql,args});
       let rows:any[]=[];
       if(sql.includes('SELECT id FROM cities'))rows=[{id:'city'}];
-      else if(sql.includes('SELECT o.id,c.id AS character_id'))rows=[{id:'officer',character_id:'cop',name:'Officer'}];
+      else if(sql.includes('SELECT o.id,c.id AS character_id'))rows=[{id:'officer',character_id:'cop',name:'Officer',district_id:'district'}];
       else if(sql.includes('LEFT JOIN LATERAL'))rows=[{id:'suspect',district_id:'district',case_id:'case',wanted:1,suspicion_score:20,is_npc:true}];
       return {rows};
     }}
@@ -67,6 +67,9 @@ test('NPC patrol raises suspicion with integer parameters when a case needs furt
   await simulateCity(w,'world');
   const update=calls.find(x=>x.sql.includes('UPDATE police_case_suspects'));
   assert.ok(update);
+  const local=calls.find(x=>x.sql.includes('LEFT JOIN LATERAL'));
+  assert.match(local.sql,/c.district_id=ANY\(\$4::uuid\[\]\)/);
+  assert.deepEqual(local.args[3],['district']);
   assert.match(update.sql,/suspicion_score=\$3::integer/);
   assert.match(update.sql,/CASE WHEN \$3::integer >= \$4::integer/);
   assert.deepEqual(update.args,['case','suspect',45,65]);
@@ -92,4 +95,20 @@ test('stable numeric shortcuts and NPC ambitions',async()=>{
   assert.equal(npcGoal('criminal',3,500,false,500),'found');
   assert.equal(npcGoal('criminal',3,500,true,500),'recruit');
   assert.equal(npcGoal('worker',2,50,false,500),'career');
+});
+
+test('police case expiration preserves records and uses configured pursuit windows',async()=>{
+  const {expirePoliceCases}=await import('../src/police-cases.ts');
+  const calls:any[]=[];
+  await expirePoliceCases({config:DEFAULTS,db:{query:async(sql:string,args:unknown[])=>{calls.push({sql,args});return {rows:[]}}}} as any,'world');
+  assert.equal(calls.length,1);
+  assert.match(calls[0].sql,/UPDATE police_cases pc SET status='closed'/);
+  assert.match(calls[0].sql,/bank_robbery/);
+  assert.deepEqual(calls[0].args,['world',300,900,900,1800]);
+});
+test('business protection retaliation is bounded per feud',async()=>{
+  const {feudLimit}=await import('../src/npc-protection.ts');
+  assert.equal(feudLimit(1),2);
+  assert.equal(feudLimit(2),3);
+  assert.equal(feudLimit(20),3);
 });

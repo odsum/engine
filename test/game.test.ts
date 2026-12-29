@@ -188,13 +188,13 @@ test('crew and heist pay the whole take exactly once', async () => {
   await ok('alice', '?crew leave', /left/);
 });
 
-test('NPCs commit crimes and patrols catch wanted players', async () => {
+test('NPCs commit crimes but closed cases no longer justify a patrol arrest', async () => {
   await q(`UPDATE police_cases SET status='closed'`);
   await q('UPDATE cities SET npc_next_at=NULL');
   const aliceAccount=(await q('SELECT account_id FROM characters WHERE id=$1',[await idOf('Alice')]))[0].account_id;
   await tick(pool, world, { rng: win, activeAccountIds:[aliceAccount] });
   assert.ok((await q(`SELECT 1 FROM game_events WHERE event_type='npc.crime'`)).length >= 1);
-  assert.equal((await q(`SELECT status FROM characters WHERE id=$1`, [await idOf('Alice')]))[0].status, 'jailed');
+  assert.equal((await q(`SELECT status FROM characters WHERE id=$1`, [await idOf('Alice')]))[0].status, 'active');
 });
 
 test('fresh heat is not wiped by a stale decay clock', async () => {
@@ -440,6 +440,7 @@ test('NPC robberies target only active players, respect wallet cap and victim co
   await q("UPDATE police_cases SET opened_at=now()-interval '2 minutes' WHERE id=$1",[caseRow.id]);
   await q('UPDATE police_case_suspects SET suspicion_score=10 WHERE case_id=$1',[caseRow.id]);
   await q('DELETE FROM wanted_status WHERE character_id=$1',[caseRow.character_id]);
+  await q("UPDATE characters SET district_id=(SELECT id FROM districts WHERE city_id=characters.city_id AND slug='downtown') WHERE id=$1",[caseRow.character_id]);
   await q(`UPDATE worlds SET config='{"rateLimitMax":100000,"npcCrimeChance":0,"npcArrestChance":1}' WHERE id=$1`,[world]);
   await q('UPDATE cities SET npc_next_at=NULL');
   await tick(pool,world,{rng:win,activeAccountIds:[]});

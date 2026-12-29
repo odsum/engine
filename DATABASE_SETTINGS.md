@@ -238,3 +238,19 @@ are preserved. Values are fictional game currency.
 
 The scheduler selects at most one active NPC per city cycle. All transactions
 settle through the existing ledger and game catalog.
+
+## Milestone (022): police pursuit and protection
+
+| World config | Default | Meaning |
+|---|---:|---|
+| policeCaseSeconds | 300 | Ordinary pursuit window in seconds |
+| policeBankCaseSeconds | 900 | Bank robbery pursuit window |
+| policeRepeatCaseSeconds | 900 | Repeated property/business raid pursuit window |
+| policeRepeatWindowSeconds | 1800 | Window used to classify repeated property raids |
+| policeStationDistrict | downtown | Station district slug; one officer roams per cycle |
+
+`business_protection` persists business-to-NPC boss associations.
+`npc_business_feuds` tracks raid counts, attempts, expiry and the next
+eligible confrontation. Case closure does not clear the crime record,
+sentence or financial obligations. Migration 022 preserves existing world
+configuration values and adds four default boutique items.

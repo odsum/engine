@@ -146,7 +146,7 @@ test('dashboard is room-key scoped and returns only public city roster, NPCs and
     assert.deepEqual(dashboard.power.top,[{name:'Player One',level:2,xp:125,job:'City Councillor',rank:1,title:'City Boss'}]);
     assert.equal(dashboard.power.leaders[0].skill.key,'civic');
     assert.deepEqual(dashboard.players,[{name:'Player One',active:false}]);
-    assert.deepEqual(dashboard.npcs,[{name:'Shopkeeper',district:'Market',role:'Merchant',status:'active',level:null,crew:null,goal:'Build career experience'}]);
+    assert.deepEqual(dashboard.npcs,[{name:'Shopkeeper',district:'Market',role:'Merchant',status:'active',level:null,crew:null,goal:'Build career experience',properties:0,equipped:0,activity:null}]);
     assert.deepEqual(dashboard.stats,{players:1,activePlayers:0,npcs:1,businesses:2,availableMissions:3,activeMissions:1,publicEventsLastHour:4});
     assert.equal(dashboard.districts[0].players,1);
     assert.equal(dashboard.districts[0].npcs,1);

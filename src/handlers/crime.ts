@@ -1,3 +1,4 @@
+import {expirePoliceCases} from '../police-cases.ts';
 import {mugValuable} from '../valuables.ts';
 import { remember } from '../relationships.ts';
 import { sentenceFor, jailStatus, districtBail, needsHearing } from '../sentencing.ts';
@@ -113,6 +114,7 @@ export async function steal(ctx: Ctx) {
 
 // ---- police ----
 async function officer(ctx: Ctx) {
+  await expirePoliceCases(ctx,ctx.character.world_id);
   if (!(await isOfficer(ctx, ctx.character.id))) throw new GameError('FORBIDDEN', { reason: 'police only' });
 }
 
