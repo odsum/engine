@@ -219,3 +219,22 @@ DB settings. Existing world-specific item codes are preserved; new entries
 prefer default codes 30–39, then the next free code within 1–100.
 
 Test migration on a disposable copy before updating the live city.
+
+
+## NPC economy (migration 021)
+
+These fields live in the world's editable JSON configuration. Existing overrides
+are preserved. Values are fictional game currency.
+
+| Setting | Default | Purpose |
+| --- | ---: | --- |
+| npcEconomyEnabled | true | Enable autonomous purchases and career income |
+| npcKingpinCapital | 4500 | Initial kingpin bank target, once per NPC |
+| npcBossCapital | 1800 | Initial boss bank target |
+| npcPoliceCapital | 350 | Initial officer bank target |
+| npcWalletReserve | 100 | Minimum retained funds for NPC decisions |
+| npcMaxProperties | 3 | Limit on autonomous property purchases |
+| npcSavingsCap | 5000 | Stop career deposits above this savings threshold |
+
+The scheduler selects at most one active NPC per city cycle. All transactions
+settle through the existing ledger and game catalog.

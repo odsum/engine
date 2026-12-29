@@ -1,3 +1,4 @@
+import {advanceNpcEconomy} from './npc-economy.ts';
 import {mugValuable} from './valuables.ts';
 import {gear as equippedGear} from './gear.ts';
 // Server-only city encounters. The tick already holds the world transaction lock.
@@ -158,7 +159,10 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
         }
       }
     }
-    if(residents.some(r=>r.is_npc))await advanceResident(w,residents,activeIds);
+    if(residents.some(r=>r.is_npc)){
+      await advanceResident(w,residents,activeIds);
+      if(w.config.npcEconomyEnabled)await advanceNpcEconomy(w,city.id,residents.filter(r=>r.is_npc));
+    }
     // NPC police work real city cases. At most one patrol intervention per cycle.
     // Heavily wanted active players can be arrested on patrol, but offline users
     // and hosts are excluded. NPC criminals remain eligible while jailed NPCs do not.

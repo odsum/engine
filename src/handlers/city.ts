@@ -42,7 +42,7 @@ export async function look(ctx: Ctx) {
   const district = await one(ctx.db, 'SELECT name, slug FROM districts WHERE id=$1', [c.district_id]);
   const places = await all(ctx.db, 'SELECT name FROM businesses WHERE district_id=$1 ORDER BY name', [c.district_id]);
   const people = await all(ctx.db,
-    `SELECT COALESCE(c.session_nick,c.name) AS name,c.level,a.is_npc,(SELECT provider_user_id FROM platform_identities pi WHERE pi.account_id=c.account_id AND pi.provider='stumblechat' LIMIT 1) AS username,j.title,c.npc_role,c.npc_art_key,COALESCE(r.affinity,0) AS affinity FROM characters c JOIN player_accounts a ON a.id=c.account_id
+    `SELECT COALESCE(c.session_nick,c.name) AS name,c.level,a.is_npc,(SELECT provider_user_id FROM platform_identities pi WHERE pi.account_id=c.account_id AND pi.provider='stumblechat' LIMIT 1) AS username,j.title,c.npc_role,c.npc_art_key,CASE WHEN a.is_npc THEN EXISTS(SELECT 1 FROM property_deeds d WHERE d.character_id=c.id AND d.city_id=c.city_id AND d.is_home) END AS npc_home,COALESCE(r.affinity,0) AS affinity FROM characters c JOIN player_accounts a ON a.id=c.account_id
      LEFT JOIN employment_records e ON e.character_id=c.id AND e.status='active'
      LEFT JOIN job_definitions j ON j.id=e.job_id
      LEFT JOIN npc_relationships r ON r.npc_character_id=c.id AND r.other_character_id=$2

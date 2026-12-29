@@ -19,6 +19,7 @@ export const DEFAULTS = {
   hospitalSeconds: 100, hospitalKnockoutHealth: 20, trialHearingSeconds: 90, trialEvidenceThreshold: 65,
   npcTalkCooldownSeconds: 300, npcCycleSeconds: 60, npcRecentSeconds: 300, npcNewPlayerGraceSeconds: 180,
   npcVictimCooldownSeconds: 600, npcPlayerTargetChance: 0.35, npcLossCap: 20, npcLossPercent: 10,
+  npcEconomyEnabled:true,npcKingpinCapital:4500,npcBossCapital:1800,npcPoliceCapital:350,npcWalletReserve:100,npcMaxProperties:3,npcSavingsCap:5000,
   substancesEnabled: true, effectSeconds: 900, comedownSeconds: 300, carryLimit: 10, stashLimit: 50,
   demandPerHour: 10, licenceCost: 300, growCycleSeconds: 600,
 };

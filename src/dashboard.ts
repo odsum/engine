@@ -18,6 +18,9 @@ export async function dashboardSnapshot(pool:pg.Pool, o:Options) {
         WHERE e.character_id=c.id AND e.status='active' ORDER BY e.id LIMIT 1) END AS npc_job,
       CASE WHEN a.is_npc THEN c.level END AS npc_level,
       CASE WHEN a.is_npc THEN (SELECT o.name FROM organization_members m JOIN organizations o ON o.id=m.organization_id WHERE m.character_id=c.id AND m.status='active' AND o.status='active' LIMIT 1) END AS npc_crew,
+      CASE WHEN a.is_npc THEN (SELECT count(*)::int FROM property_deeds WHERE character_id=c.id) END AS npc_properties,
+      CASE WHEN a.is_npc THEN (SELECT count(*)::int FROM equipment_slots WHERE character_id=c.id) END AS npc_equipped,
+      CASE WHEN a.is_npc THEN (SELECT last_action FROM npc_economy_state WHERE character_id=c.id) END AS npc_activity,
       p.username
       FROM characters c JOIN player_accounts a ON a.id=c.account_id LEFT JOIN districts d ON d.id=c.district_id
       LEFT JOIN LATERAL (SELECT provider_user_id AS username FROM platform_identities
@@ -27,13 +30,13 @@ export async function dashboardSnapshot(pool:pg.Pool, o:Options) {
     const districts=(await db.query('SELECT slug,name,security_rating,economic_rating FROM districts WHERE world_id=$1 AND city_id=$2 ORDER BY name',
       [o.worldId,o.cityId])).rows.map(d=>({slug:d.slug,name:d.name,security:d.security_rating,economy:d.economic_rating,players:0,npcs:0}));
     const byDistrict=new Map(districts.map(d=>[d.slug,d]));
-    const players:{name:string;active:boolean}[]=[],npcs:{name:string;district:string;role:string|null;status:string;level:number|null;crew:string|null;goal:string}[]=[];
+    const players:{name:string;active:boolean}[]=[],npcs:{name:string;district:string;role:string|null;status:string;level:number|null;crew:string|null;goal:string;properties:number;equipped:number;activity:string|null}[]=[];
     for(const p of people){
       const d=byDistrict.get(p.district_slug);
       if(p.is_npc){
         const role=p.npc_role??'resident';
         const goal=role==='kingpin'?'Lead the syndicate and recruit allies':role==='criminal'?(p.npc_crew?'Build crew influence':'Save toward founding a crew'):role==='police'?'Patrol and resolve cases':role==='boss'?'Build local influence':'Build career experience';
-        npcs.push({name:p.name,district:p.district??'Unknown',role:p.npc_job??role,status:p.npc_status,level:p.npc_level??null,crew:p.npc_crew??null,goal});
+        npcs.push({name:p.name,district:p.district??'Unknown',role:p.npc_job??role,status:p.npc_status,level:p.npc_level??null,crew:p.npc_crew??null,goal,properties:Number(p.npc_properties??0),equipped:Number(p.npc_equipped??0),activity:p.npc_activity??null});
         if(d)d.npcs++;
       }else if(!o.operators.has(p.username)){
         // Platform usernames are internal to checking presence; only public character names are returned.

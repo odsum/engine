@@ -4,7 +4,7 @@ A persistent multiplayer text RPG. The Node.js engine owns the game rules, datab
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.17.33 — Gilded** (migrations through 020).
+This edition pairs with DAYZVIEW **0.17.34 — City Life** (migrations through 021).
 
 ![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
 
@@ -732,3 +732,16 @@ precedence over these defaults if your database already uses a shortcut.
 Migrations 019–020 preserve existing live catalogue and property ownership.
 See DATABASE_SETTINGS.md for configuration and the release validation report
 for database integration tests still requiring a live PostgreSQL instance.
+
+
+### 0.17.34 — City Life
+
+NPCs participate in the same fictional economy as players. A persistent rotation
+selects an active NPC each city cycle to earn career income and XP, save money,
+buy equipment, invest in property, install security and store unequipped
+valuables in a home vault. Wealthy roles receive configurable one-time capital.
+NPC estates can be targeted through the existing in-game raid system and
+relationships. The operator dashboard shows aggregate NPC economic activity.
+Migration 021 adds durable economy state and world settings without resetting
+existing characters, inventories or deeds. Back up the database before
+restarting the engine. See [DATABASE_SETTINGS.md](DATABASE_SETTINGS.md).
