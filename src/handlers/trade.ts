@@ -44,16 +44,40 @@ export async function giftItem(ctx:Ctx,p:Params) {
   await emit(ctx,t,'trade.received',`🎁 ${ctx.character.name} gave you ${item.name}`);
   return {target:t.name,item:item.name};
 }
+// Sell immediately to Diamond Pawn or its Downtown Street Market counter.
+// The used lot is resold at a spread; never refilled by the regular shop tick.
+export async function pawn(ctx:Ctx,p:Params){
+ const c=ctx.character;
+ const {item,s}=await stock(ctx,p.item),quantity=p.quantity??1;
+ const b=await one(ctx.db,`SELECT b.id FROM businesses b WHERE b.district_id=$1 AND b.status='open'
+ AND (b.business_key IN ('pawn','street-market') OR EXISTS(SELECT 1 FROM business_inventory bi WHERE bi.business_id=b.id AND bi.item_id=$2 AND bi.unit_price_minor>0))
+ ORDER BY (b.business_key='pawn') DESC,(b.business_key='street-market') DESC,b.id LIMIT 1`,[c.district_id,item.id]);
+ if(!b)throw new GameError('PAWN_WRONG_DISTRICT');
+ if(quantity>s.quantity||item.metadata.slot&&quantity!==1)throw new GameError('INSUFFICIENT_ITEMS');
+ const code=(await one(ctx.db,"SELECT next_display_code('trade',$1) AS code",[c.city_id])).code;
+ if(!code)throw new GameError('MARKET_FULL');
+ const worth=Number(item.base_value_minor)*s.condition_percent/100;
+ const each=Math.floor(worth*.4);if(each<1)throw new GameError('NOT_SELLABLE');
+ const price=Math.max(each+1,Math.floor(worth*.65));
+ await removeItem(ctx,c.id,item.id,quantity);
+ await transfer(ctx,c.world_id,'pawn.purchase',{kind:'business',key:b.id},wallet(c.id),each*quantity);
+ await ctx.db.query(`INSERT INTO pawn_stock(city_id,pawn_business_id,item_id,code,quantity,price_minor,condition_percent,item_metadata)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[c.city_id,b.id,item.id,code,quantity,price,s.condition_percent,s.metadata]);
+ return {item:item.name,key:item.item_key,quantity,paid:each*quantity,code,pawn:true};
+}
 export async function list(ctx:Ctx,p:Params={}) {
   const c=ctx.character;
   const here=!!await one(ctx.db,"SELECT 1 FROM businesses WHERE district_id=$1 AND business_key='street-market' AND status='open'",[c.district_id]);
-  const listings=await all(ctx.db,`SELECT o.code,i.name,i.item_key AS key,o.price_minor AS price,o.quantity,o.condition_percent AS condition,
+  const playerListings=await all(ctx.db,`SELECT o.code,i.name,i.item_key AS key,o.price_minor AS price,o.quantity,o.condition_percent AS condition,
     o.item_metadata->>'upgrade' AS upgrade, COALESCE(s.session_nick,s.name) AS seller,o.seller_id=$2 AS mine
     FROM player_trade_offers o JOIN characters s ON s.id=o.seller_id JOIN items i ON i.id=o.item_id
     JOIN inventory_stacks inv ON inv.character_id=o.seller_id AND inv.item_id=o.item_id
     WHERE o.city_id=$1 AND o.status='open' AND s.status<>'deleted' AND inv.quantity>=o.quantity
     ORDER BY o.created_at DESC LIMIT 100`,[c.city_id,c.id]);
-  return {here,listings,page:Math.max(1,Math.min(9,p.page??1))};
+  const pawnListings=await all(ctx.db,`SELECT p.code,i.name,i.item_key AS key,p.price_minor AS price,p.quantity,p.condition_percent AS condition,p.item_metadata->>'upgrade' AS upgrade,'Diamond Pawn' AS seller,false AS mine,true AS pawn
+ FROM pawn_stock p JOIN items i ON i.id=p.item_id WHERE p.city_id=$1 AND p.quantity>0 ORDER BY p.created_at DESC,p.id`,[c.city_id]);
+ const listings=[...playerListings,...pawnListings];
+ return {here,listings,page:Math.max(1,Math.min(9,p.page??1))};
 }
 export async function sell(ctx:Ctx,p:Params) {
   await marketHere(ctx);
@@ -77,14 +101,17 @@ export async function cancel(ctx:Ctx,p:Params) {
  // identical prices select a random seller (bounded by the buyer's optional ceiling).
 export async function quickBuy(ctx:Ctx,p:Params) {
   await marketHere(ctx);
+  const c=ctx.character;
   const item=await findItem(ctx,ctx.character.world_id,p.item);
-  const offers=await all(ctx.db,`SELECT o.code,o.price_minor AS price FROM player_trade_offers o
+  const playerOffers=await all(ctx.db,`SELECT o.code,o.price_minor AS price FROM player_trade_offers o
     JOIN inventory_stacks s ON s.character_id=o.seller_id AND s.item_id=o.item_id
     JOIN characters c ON c.id=o.seller_id
     WHERE o.city_id=$1 AND o.item_id=$2 AND o.status='open' AND o.seller_id<>$3 AND c.status<>'deleted'
     AND s.quantity>=o.quantity AND o.price_minor<=$4 ORDER BY o.price_minor,o.code`,
     [ctx.character.city_id,item.id,ctx.character.id,p.max_price??1000000000]);
-  if(!offers.length)throw new GameError('LISTING_NOT_FOUND');
+  const pawnOffers=await all(ctx.db,'SELECT code,price_minor AS price FROM pawn_stock WHERE city_id=$1 AND item_id=$2 AND quantity>0 AND price_minor<=$3',[c.city_id,item.id,p.max_price??1000000000]);
+ const offers=[...playerOffers,...pawnOffers].sort((a,b)=>a.price-b.price||a.code-b.code);
+ if(!offers.length)throw new GameError('LISTING_NOT_FOUND');
   const cheapest=offers.filter(o=>o.price===offers[0].price);
   return buy(ctx,{offer_id:cheapest[Math.min(cheapest.length-1,Math.floor(ctx.rng()*cheapest.length))].code});
 }
@@ -93,7 +120,16 @@ export async function buy(ctx:Ctx,p:Params) {
   const c=ctx.character;
   const o=await one(ctx.db,`SELECT o.*,COALESCE(s.session_nick,s.name) AS seller,s.status AS seller_status,s.city_id AS seller_city FROM player_trade_offers o JOIN characters s ON s.id=o.seller_id
     WHERE o.city_id=$1 AND o.code=$2 AND o.status='open' FOR UPDATE OF o`,[c.city_id,p.offer_id]);
-  if(!o||o.seller_status==='deleted')throw new GameError('LISTING_NOT_FOUND');
+  if(!o){
+  const lot=await one(ctx.db,'SELECT * FROM pawn_stock WHERE city_id=$1 AND code=$2 AND quantity>0 FOR UPDATE',[c.city_id,p.offer_id]);
+  if(!lot)throw new GameError('LISTING_NOT_FOUND');
+  const item=await one(ctx.db,'SELECT * FROM items WHERE id=$1',[lot.item_id]);
+  await receive(ctx,c,item,{condition_percent:lot.condition_percent,metadata:lot.item_metadata});
+  await transfer(ctx,c.world_id,'pawn.resale',wallet(c.id),{kind:'business',key:lot.pawn_business_id},lot.price_minor);
+  await ctx.db.query('UPDATE pawn_stock SET quantity=quantity-1 WHERE id=$1',[lot.id]);
+  return {code:lot.code,item:item.name,price:lot.price_minor,seller:'Diamond Pawn',condition:lot.condition_percent,pawn:true};
+ }
+ if(o.seller_status==='deleted')throw new GameError('LISTING_NOT_FOUND');
   if(o.seller_id===c.id)throw new GameError('INVALID_ARGUMENT');
   const s=await one(ctx.db,'SELECT * FROM inventory_stacks WHERE character_id=$1 AND item_id=$2',[o.seller_id,o.item_id]);
   if(!s||s.quantity<o.quantity||s.condition_percent!==o.condition_percent||JSON.stringify(s.metadata)!==JSON.stringify(o.item_metadata))throw new GameError('LISTING_NOT_FOUND');

@@ -1,14 +1,19 @@
 // Fictional one-command encounters. No real-world tactics: only virtual
 // stats, randomized outcomes, police cases, and bounded transfers.
+import {raidValuable} from '../valuables.ts';
 import {one,between,balance,transfer,vault,wallet,addItem,emit,grantXp,type Ctx,type Params,type Character} from '../core.ts';
 import {GameError} from '../errors.ts';
 import {gear,wear,settleEffects} from '../gear.ts';
 import {recordCrime,jail,ready} from './crime.ts';
 import {securityStatus,securityModifiers} from '../home-security.ts';
-import {learn} from '../skills.ts';
+import {learn,getSkill} from '../skills.ts';
 
 export function raidLoot(cash:number,cap:number,pct:number){
   return Math.max(0,Math.min(cash,Math.floor(Math.max(0,cap)),Math.floor(cash*Math.max(0,Math.min(100,pct))/100)));
+}
+// A separate fictional skill check after the property encounter. No client roll.
+export function vaultChance(level:number,skill:number,difficulty:number){
+ return Math.max(.1,Math.min(.9,.65+Math.min(30,level)*.01+Math.min(5,skill)*.045-Math.max(0,Math.min(100,difficulty))*.005));
 }
 export function raidResult(roll:number,advantage:number,defended:boolean,sleeping:boolean,security={reduceWin:0,increaseCatch:0}){
   const win=Math.max(.05,Math.max(.12,Math.min(.7,.48+advantage*.018-(defended?.16:0)-(sleeping?.08:0)))-security.reduceWin);
@@ -19,7 +24,7 @@ const cooldown=(ctx:Ctx,id:string,key:string,seconds:number)=>ctx.db.query(`INSE
  VALUES ($1,$2,now()+make_interval(secs=>$3::int)) ON CONFLICT(character_id,action_key) DO UPDATE SET available_at=EXCLUDED.available_at`,[id,key,Math.max(1,Math.floor(seconds))]);
 const setRaidReady=(ctx:Ctx,kind:'home'|'business',id:string,seconds:number)=>ctx.db.query(
   kind==='home'?'UPDATE property_deeds SET raid_ready_at=now()+make_interval(secs=>$2::int) WHERE id=$1':'UPDATE businesses SET raid_ready_at=now()+make_interval(secs=>$2::int) WHERE id=$1',[id,Math.max(1,Math.floor(seconds))]);
-const propertyTarget=(ctx:Ctx,name:string)=>one(ctx.db,`SELECT c.*,COALESCE(c.session_nick,c.name) AS name,d.id AS deed_id,d.raid_ready_at,d.alarm_installed,d.patrol_until,now() AS observed_at,p.name AS property_name,di.id AS home_district_id,di.slug AS home_slug,di.name AS home_district,
+const propertyTarget=(ctx:Ctx,name:string)=>one(ctx.db,`SELECT c.*,COALESCE(c.session_nick,c.name) AS name,d.id AS deed_id,d.raid_ready_at,d.alarm_installed,d.patrol_until,now() AS observed_at,p.name AS property_name,p.vault_difficulty,di.id AS home_district_id,di.slug AS home_slug,di.name AS home_district,
     di.shortcut AS travel_code, c.last_played_at>now()-make_interval(secs=>$4::int) AS recently_active
     FROM characters c JOIN player_accounts a ON a.id=c.account_id
     JOIN property_deeds d ON d.character_id=c.id AND d.city_id=c.city_id AND d.is_home
@@ -70,10 +75,15 @@ async function homeRaid(ctx:Ctx,t:any){
   const advantage=(c.level+(me.attack+me.defence)*.3)-(defended?t.level+(them!.attack+them!.defence)*.3:1);
   const security=securityStatus(t,ctx.config);
   const status=raidResult(ctx.rng(),advantage,defended,sleeping,securityModifiers(security.alarm,security.patrolActive,ctx.config));
-  let total=0;
+  let total=0, loot:string|undefined,vaultOpened:boolean|null=null;
   if(status==='success'){
+    const skill=await getSkill(ctx,'streetwise');
+    vaultOpened=ctx.rng()<vaultChance(c.level,skill.level,t.vault_difficulty);
+    if(vaultOpened){
     total=raidLoot(await balance(ctx,c.world_id,vault(t.deed_id)),ctx.config.homeRaidLossCap,ctx.config.homeRaidLossPercent);
     await transfer(ctx,c.world_id,'home.raid',vault(t.deed_id),wallet(c.id),total);
+    loot=await raidValuable(ctx,t.deed_id,c.id);
+    }
     if(defended)await damage(ctx,t,between(ctx.rng,5,12));
   }else if(defended)await damage(ctx,c,between(ctx.rng,6,16));
   await wear(ctx,c.id);
@@ -81,14 +91,14 @@ async function homeRaid(ctx:Ctx,t:any){
   await cooldown(ctx,c.id,'heist',ctx.config.heistCooldownSeconds);
   await cooldown(ctx,t.id,'home.victim',ctx.config.homeRaidCooldownSeconds);
   await setRaidReady(ctx,'home',t.deed_id,ctx.config.homeRaidCooldownSeconds);
-  const crimeId=await recordCrime(ctx,c,sleeping?'aggravated_burglary':'burglary',status,sleeping?65:45,true,t.id,{deedId:t.deed_id,sleeping,defended,alarm:security.alarm,patrol:security.patrolActive,loss:total});
-  await ctx.db.query(`INSERT INTO home_incidents(deed_id,owner_id,attacker_id,property_name,sleeping,defended,alarm,patrol,outcome,lost_minor,crime_id)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[t.deed_id,t.id,c.id,t.property_name,sleeping,defended,security.alarm,security.patrolActive,status,total,crimeId]);
-  await emit(ctx,t,'home.raid.alert',`🏠 Home alert · ${c.name} targeted ${t.property_name}${sleeping?' while you were sleeping':''} · ${status==='success'?'Vault loss '+total:status==='arrested'?'Suspect arrested':'Attempt stopped'} · ${security.patrolActive?'Police detail responded':security.alarm?'Alarm triggered':'Police notified'}.`);
+  const crimeId=await recordCrime(ctx,c,sleeping?'aggravated_burglary':'burglary',status,sleeping?65:45,true,t.id,{deedId:t.deed_id,sleeping,defended,alarm:security.alarm,patrol:security.patrolActive,loss:total,item:loot,vaultOpened});
+  await ctx.db.query(`INSERT INTO home_incidents(deed_id,owner_id,attacker_id,property_name,sleeping,defended,alarm,patrol,outcome,lost_minor,crime_id,lost_item_name,vault_opened)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[t.deed_id,t.id,c.id,t.property_name,sleeping,defended,security.alarm,security.patrolActive,status,total,crimeId,loot??null,vaultOpened]);
+  await emit(ctx,t,'home.raid.alert',`🏠 Home alert · ${c.name} targeted ${t.property_name}${sleeping?' while you were sleeping':''} · ${status==='success'?(vaultOpened?'Vault loss '+total+(loot?' + '+loot:''):'Vault stayed locked'):status==='arrested'?'Suspect arrested':'Attempt stopped'} · ${security.patrolActive?'Police detail responded':security.alarm?'Alarm triggered':'Police notified'}.`);
   const arrest=await arrestIfCaught(ctx,crimeId,status);
   await emit(ctx,c,'crime.property_raid',`🚨 A home raid in ${t.home_district}: ${status==='arrested'?'suspect arrested':status==='success'?'police investigating':'attempt stopped'}.`,'public');
-  // No PvP experience rewards or bank/inventory access.
-  return {kind:'home',target:t.name,status,defended,sleeping,total,district:t.home_slug,arrested:!!arrest,police:true};
+  // No PvP experience rewards; only the targeted home vault is exposed.
+  return {kind:'home',target:t.name,status,defended,sleeping,total,loot,vaultOpened,district:t.home_slug,arrested:!!arrest,police:true};
 }
 async function shopRaid(ctx:Ctx,b:any){
   if(b.bank)throw new GameError('USE_BANK_HEIST');
@@ -104,7 +114,7 @@ async function shopRaid(ctx:Ctx,b:any){
     // Transfer one real stock unit if it fits. Never mint items or duplicate equipment.
     const goods=await one(ctx.db,`SELECT i.id,i.name FROM business_inventory bi JOIN items i ON i.id=bi.item_id
       LEFT JOIN inventory_stacks s ON s.character_id=$2 AND s.item_id=i.id
-      WHERE bi.business_id=$1 AND bi.quantity>0 AND bi.unit_price_minor>0 AND NOT (i.metadata ?| array['slot','substance','growSeed','illegal'])
+      WHERE bi.business_id=$1 AND bi.quantity>0 AND bi.unit_price_minor>0 AND (i.metadata @> '{"valuable":true}'::jsonb OR NOT (i.metadata ?| array['slot','substance','growSeed','illegal']))
       AND COALESCE(s.quantity,0)<i.max_stack ORDER BY i.base_value_minor,i.id LIMIT 1`,[b.id,c.id]);
     if(goods){await ctx.db.query('UPDATE business_inventory SET quantity=quantity-1 WHERE business_id=$1 AND item_id=$2',[b.id,goods.id]);await addItem(ctx,c.id,goods.id,1);loot=goods.name;}
     if(total||loot){await grantXp(ctx,c.id,25,1);await learn(ctx,'streetwise',12);}

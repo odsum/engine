@@ -30,9 +30,9 @@ const jailLine=(j:any)=>j.courtPhase==='pending'?`⚖️ Court hearing: ${j.hear
 
 const homeText=(d:any)=>[d.home?`🏠 ${d.home.name} · ${d.home.districtName}${d.home.here?' · Home district':' · [[home]] go'} · Vault ${d.home.vault} · Debt ${d.home.mortgage}`:'🏠 No base yet. [[properties]]',
   ...(d.home?.security?[`🛡️ Alarm: ${d.home.security.alarm?'Installed':'Off · [[home]] alarm ('+d.home.security.alarmCost+' bank)'} · Police: ${d.home.security.patrolActive?Math.ceil(d.home.security.remainingSeconds/60)+' min left':'Off · [[home]] police ('+d.home.security.patrolCost+' bank)'}`]:[]),
-  ...(d.home?['🔐 [[vault]] deposit <amount> · [[vault]] withdraw <amount>']:[]),`🎒 Bag: ${d.bag.length} kinds · [[bag]]`,`🛡️ Gear: ${d.gear.items.filter((i:any)=>i.equipped).length} equipped · [[gear]]`,
-  ...d.incidents.map((i:any)=>`🚨 ${i.property}: ${i.outcome} · Vault loss ${i.loss}${i.sleeping?' · Sleeping':''}${i.alarm?' · Alarm':''}${i.patrol?' · Police detail':''}`)].join('\n');
-const raidText=(d:any)=>[`🚨 ${d.kind==='home'?'Home raid':'Business raid'} · ${d.target} · ${d.status.toUpperCase()}`,d.defended?'⚔️ Owner resisted':d.kind==='home'?'Owner away / no battle':'Security response',d.sleeping?'🌙 Sleeping-home offence · aggravated sentence':null,d.status==='success'?`💵 Take ${d.total}${d.loot?' · '+d.loot:''}`:null,d.arrested?'🚔 Arrested · [[court]]':'🚔 Police case opened'].filter(Boolean).join('\n');
+  ...(d.home?['🔐 [[vault]] deposit <amount> · [[vault]] withdraw <amount>','💎 [[vault]] store <item> · [[vault]] take <item>',...(d.home.valuables??[]).map((i:any)=>'#'+(i.code??i.key)+' '+i.name+' · '+i.condition+'%')]:[]),`🎒 Bag: ${d.bag.length} kinds · [[bag]]`,`🛡️ Gear: ${d.gear.items.filter((i:any)=>i.equipped).length} equipped · [[gear]]`,
+  ...d.incidents.map((i:any)=>`🚨 ${i.property}: ${i.outcome} · Vault loss ${i.loss}${i.lostItem?' + '+i.lostItem:''}${i.sleeping?' · Sleeping':''}${i.alarm?' · Alarm':''}${i.patrol?' · Police detail':''}`)].join('\n');
+const raidText=(d:any)=>[`🚨 ${d.kind==='home'?'Home raid':'Business raid'} · ${d.target} · ${d.status.toUpperCase()}`,d.defended?'⚔️ Owner resisted':d.kind==='home'?'Owner away / no battle':'Security response',d.sleeping?'🌙 Sleeping-home offence · aggravated sentence':null,d.status==='success'?(d.vaultOpened===false?'🔒 Vault stayed locked · Nothing taken':`💵 Take ${d.total}${d.loot?' · '+d.loot:''}`):null,d.arrested?'🚔 Arrested · [[court]]':'🚔 Police case opened'].filter(Boolean).join('\n');
 
 const OK: Record<string, (d: any) => string> = {
   'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[academy]] · [[properties]] · [[home]] status · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
@@ -61,8 +61,8 @@ const OK: Record<string, (d: any) => string> = {
   'trade.gift': (d) => '🎁 Sent '+d.amount+' cash to '+d.target,
   'trade.transfer': (d) => '🏦 Transferred '+d.amount+' to '+d.target,
   'trade.item': (d) => '🎁 Gave '+d.item+' to '+d.target,
-  'shop.sell': (d) => `💵 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.paid}`,
-  'item.use': (d) => `Used ${withEmoji(itemEmoji(d.item), d.item)} · ❤️ ${d.health}`,
+  'shop.sell': (d) => `💵 Sold ${d.quantity}× ${withEmoji(itemEmoji(d.item), d.item)} for ${d.paid}${d.pawn?' · Street Market #'+d.code:''}`,
+  'item.use': (d) => `Used ${withEmoji(itemEmoji(d.item), d.item)} · ❤️ ${d.health}${d.energy?' · +'+d.energy.gained+' now · −'+d.energy.crash+' after '+d.energy.seconds+'s':''}`,
   'bank.balance': (d) => `💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
   'bank.deposit': (d) => `🏦 Deposited ${d.amount}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
   'bank.withdraw': (d) => `🏧 Withdrew ${d.amount}\n💵 Wallet ${d.wallet} · 🏦 Bank ${d.bank}`,
@@ -92,6 +92,8 @@ const OK: Record<string, (d: any) => string> = {
 [[home]] security`,
   'estate.travel': (d) => `🏠 Home · ${d.name} · You arrived at ${d.district}\n[[home]] status · [[vault]]`,
   'estate.deposit': (d) => `🔐 Vault secured · +${d.amount} · Balance ${d.vault}`,
+  'estate.store': (d) => `🔐 Stored ${d.item} at ${d.name}`,
+  'estate.take': (d) => `🎒 Retrieved ${d.item} from ${d.name}`,
   'estate.withdraw': (d) => `🔐 Vault withdrawal · −${d.amount} · Balance ${d.vault}`,
   'heist.target': raidText,'heist.house': raidText,'heist.business': raidText,
   'hospital.status': (d) => d.stay?`🏥 Hospital: ${d.stay.remainingSeconds}s left · ${d.stay.reason==='shot'?'Gunshot':'Knockout'}${d.stay.treatment_used?' · Treatment already used':` · [[treat]] ${itemCode('clinic-wrap')} or [[treat]] ${itemCode('medkit')} once`}`:'🏥 Not hospitalized.',
@@ -120,7 +122,7 @@ const OK: Record<string, (d: any) => string> = {
   'hustle.accept': (d) => `✅ Hustle #${d.code} accepted · ⏳ ${d.minutes} min`,
   'hustle.complete': (d) => `🎉 Hustle #${d.code} complete\n💵 +${d.reward} · ✨ +${d.xp} XP${d.skill?'\n'+skillLine(d.skill):''}${up(d)}`,
   'crime.fight': (d) => (d.won ? `🥊 You beat ${d.target} (-${d.damage} ❤️)${streetProgress(d)}` : `🤕 ${d.target} won. You lost ${d.damage} ❤️`)+(d.hospital?` · 🏥 ${d.hospital.name} hospitalized (${d.hospital.seconds}s)`:''),
-  'crime.mug': (d) => d.won ? `🔪 You got ${withEmoji(itemEmoji(d.loot), d.loot)} from ${d.target}${streetProgress(d)}` : `🏃 ${d.target} got away`,
+  'crime.mug': (d) => d.won ? `🔪 You got ${withEmoji(itemEmoji(d.loot), d.loot)} from ${d.target}${d.valuable?' · 💎 '+d.valuable:''}${streetProgress(d)}` : `🏃 ${d.target} got away`,
   'crime.steal': (d) => d.won ? `🤏 You pocketed ${withEmoji(itemEmoji(d.item), d.item)} from ${d.shop}${streetProgress(d)}` : `👀 Caught trying to take ${withEmoji(itemEmoji(d.item), d.item)}!`,
   'heist.plan': (d) => `🤫 Job planned at ${d.bank}. Others: [[heist]] join, then you: [[heist]] go`,
   'heist.join': (d) => `🤝 You are in. Crew of ${d.crew}`,
@@ -177,7 +179,7 @@ const ERRORS: Record<string, string> = {
   PLAYER_NOT_FOUND: '🔍 No such player', NO_INVITE: '✉️ No invite from that crew', INTERNAL_ERROR: '🛠️ Something went wrong',
   NO_ACADEMY_HERE:'🎓 Workshops are downtown. [[go]] 1', UNKNOWN_COURSE:'🎓 Unknown workshop. [[academy]]',SKILL_MASTERED:'🎓 Already certified in this skill',
   HOME_PATROL_ACTIVE:'🚔 A police detail is already active. [[home]] security',HOME_ALARM_INSTALLED:'🛡️ Alarm already installed. [[home]] security',
-  NO_HOME:'🏠 Choose an owned base. [[properties]]',HOME_NOT_HERE:'🏠 Visit your home first: [[home]] go',NO_MORTGAGE:'🏠 This deed has no remaining mortgage',RAID_TARGET_NOT_FOUND:'🚨 No eligible target. [[look]] or [[heist]] business <name>',RAID_INVALID_TARGET:'🚨 That target cannot be raided',RAID_PROTECTED:'🛡️ This target is protected or recently raided. Try later.',USE_BANK_HEIST:'🏦 Bank jobs use [[heist]] plan, then [[heist]] go',
+  VAULT_NOT_EMPTY:'Withdraw all stored valuables before selling or changing your home',VAULT_ITEM_NOT_FOUND:'That item is not in your vault',ALREADY_HEALTHY:'Health is already full',NOT_VALUABLE:'Only luxury valuables can be stored here',GEAR_BROKEN:'Repair broken gear before equipping it',PAWN_WRONG_DISTRICT:'Visit a shop trading this item, Diamond Pawn in the Docks or Street Market Downtown',NO_HOME:'🏠 Choose an owned base. [[properties]]',HOME_NOT_HERE:'🏠 Visit your home first: [[home]] go',NO_MORTGAGE:'🏠 This deed has no remaining mortgage',RAID_TARGET_NOT_FOUND:'🚨 No eligible target. [[look]] or [[heist]] business <name>',RAID_INVALID_TARGET:'🚨 That target cannot be raided',RAID_PROTECTED:'🛡️ This target is protected or recently raided. Try later.',USE_BANK_HEIST:'🏦 Bank jobs use [[heist]] plan, then [[heist]] go',
   UNKNOWN_PROPERTY:'🏠 Unknown property. [[properties]]',PROPERTY_OWNED:'🏠 You already own a unit of this type in this city',PROPERTY_NOT_OWNED:'🏠 You do not own that property here',
   NOT_IN_HOSPITAL:'🏥 You are not hospitalized',TREATMENT_USED:'🏥 Treatment already used during this stay',NOT_MEDICAL_ITEM:'🏥 Use a medical treatment item',
 };

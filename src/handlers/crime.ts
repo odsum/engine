@@ -1,3 +1,4 @@
+import {mugValuable} from '../valuables.ts';
 import { remember } from '../relationships.ts';
 import { sentenceFor, jailStatus, districtBail, needsHearing } from '../sentencing.ts';
 import { admit, injuryReason } from '../hospital.ts';
@@ -76,18 +77,19 @@ export async function mug(ctx: Ctx, p: Params) {
   const me = await gear(ctx, c.id), them=await gear(ctx,t.id);
   const chance=Math.max(.05,Math.min(.95,ctx.config.mugChance+(me.attack-them.defence)*.015+(c.level-t.level)*.005));
   const won = ctx.rng() < chance;
-  let loot = 0;
+  let loot = 0, valuable:string|undefined;
   if (won) {
-    // Both NPCs and players lose only their actual wallet balance.
+    // Only actual carried assets can be taken; no bank or vault access.
     const cash = t.is_npc ? await npcPocket(ctx,t) : await balance(ctx, c.world_id, wallet(t.id));
     loot = Math.min(cash, between(ctx.rng, 20, 80));
     await transfer(ctx, c.world_id, 'crime.mug', wallet(t.id), wallet(c.id), loot);
-    if (!t.is_npc) await emit(ctx, t, 'crime.mugged', `😠 ${c.name} mugged you for ${loot}. Keep cash in the bank!`);
+    valuable=await mugValuable(ctx,t.id,c.id);
+    if (!t.is_npc) await emit(ctx, t, 'crime.mugged', `😠 ${c.name} mugged you for ${loot}${valuable?' and '+valuable:''}. Bank and home vault untouched.`);
   }
   await wear(ctx,c.id);await wear(ctx,t.id);
-  await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
+  await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance,t.id,{valuable});
   const memory=t.is_npc?await remember(ctx,t.id,c.id,'mug'):null;
-  return { target: t.name, won, loot, ...(memory?{relationship:memory.relationship}:{}), ...await streetReward(ctx,won&&t.is_npc&&loot>0) };
+  return { target: t.name, won, loot, valuable, ...(memory?{relationship:memory.relationship}:{}), ...await streetReward(ctx,won&&t.is_npc&&loot>0) };
 }
 
 export async function steal(ctx: Ctx) {

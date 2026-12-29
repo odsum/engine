@@ -4,7 +4,7 @@ A persistent multiplayer text RPG. The Node.js engine owns the game rules, datab
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.17.32 — Street Market** (migration 018).
+This edition pairs with DAYZVIEW **0.17.33 — Gilded** (migrations through 020).
 
 ![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
 
@@ -691,3 +691,44 @@ Market sales and purchases require the open Downtown Street Market. Direct gifts
 Short numbers 1–100 recycle for live gigs, cases, plots and market listings without replacing active entries. UUIDs, completed history, ledger transactions and events are not reset. If all 100 gigs/listings are occupied, the board cannot create another until one closes; additional police cases retain evidence and wait for a free code. Migration renumbers live display codes, not permanent records. Refresh before using old commands after the upgrade.
 
 **Upgrade gate:** back up the database, apply migration 018 to a disposable copy and run `npm test` with PostgreSQL and a test role permitted to create/drop disposable databases. `test/market-db.test.ts` exercises migration, two sellers, stock reservation, random tied sellers, price rounding, repeat requests, concurrent purchases, rollback, health, transfer and ID reuse. Do not point tests or test credentials at production. Restart the engine normally; migrations run before listening.
+
+
+### 0.17.33 — Gilded: valuables, vaults, pawn stock and food
+
+![Gilded Luxury, Downtown](assets/businesses/gilded.webp)
+
+Gilded Luxury sells six original wearable valuables: steel watch, gold watch, gold
+chain, signet ring, leather purse and designer handbag. Jewellery occupies the
+accessory slot and purses the utility slot; these are cosmetic/status items,
+not attack or defence bonuses. A character may carry multiple distinct valuables,
+with one of each type in carried inventory and one of each type in the selected
+home's vault. New catalogue shortcuts are 30–35 on the default blueprint.
+Food/drink shortcuts 36–39 are available from the diner and grocery.
+
+All examples use a configurable prefix of `$`. Live catalogue codes take
+precedence over these defaults if your database already uses a shortcut.
+
+- `$buy 31`, `$equip 31`, `$unequip 31` — carry/wear a Gold Watch.
+- `$home go`, `$vault store 31`, `$vault take 31` — store or retrieve an
+  actual unequipped, unlisted valuable. Vault contents cannot be sold or worn
+  until withdrawn. Empty valuables from a home before switching or selling it.
+- `$mug <player>` — successful robberies can steal a single carried valuable,
+  including equipped jewellery; a listing does not protect it. NPC robberies
+  use the same ownership transfer and victim cooldown.
+- `$heist house <player>` — existing property encounter followed by a separate
+  server-resolved vault check based on level, streetwise and property difficulty.
+  Success can take capped vault cash and one stored item; failure leaves both
+  intact. Alarms, hired police and sleeping-victim criminal consequences remain.
+- `$pawn 31` — immediate condition-adjusted payout at Diamond Pawn, Street
+  Market or a shop carrying the item. Used stock enters Street Market at a
+  discount and retains condition and upgrades. `$sell 31 250` instead lists
+  the player's item; its seller receives the player's purchase payment directly.
+  `$market buy <offer-code>` or `$market take 31` purchases available stock.
+- `$use 36` — fictional Rush Energy restores up to 12 HP, then loses at most
+  5 of the restored HP once after 90 seconds. No stacking and no use at full
+  health; the crash cannot knock out a character. Other food restores normal
+  HP (burger +20, apples +7, chicken sandwich +14), capped at maximum health.
+
+Migrations 019–020 preserve existing live catalogue and property ownership.
+See DATABASE_SETTINGS.md for configuration and the release validation report
+for database integration tests still requiring a live PostgreSQL instance.

@@ -13,7 +13,7 @@ const owned = async (ctx: Ctx, name: string) => {
 
 export async function list(ctx: Ctx) {
   const items = await all(ctx.db,
-    `SELECT i.item_key AS key,i.name, i.metadata->>'slot' AS slot, i.metadata->>'rarity' AS rarity,i.metadata->>'kit' AS kit,s.condition_percent AS condition, s.metadata->>'upgrade' AS upgrade,
+    `SELECT i.item_key AS key,i.name,i.shortcut AS code, i.metadata->>'slot' AS slot, i.metadata->>'rarity' AS rarity,i.metadata->>'kit' AS kit,s.condition_percent AS condition, s.metadata->>'upgrade' AS upgrade,
        q.item_id IS NOT NULL AS equipped FROM inventory_stacks s JOIN items i ON i.id=s.item_id
      LEFT JOIN equipment_slots q ON q.character_id=s.character_id AND q.item_id=s.item_id
      WHERE s.character_id=$1 AND i.metadata ? 'slot' ORDER BY i.name`, [ctx.character.id]);
@@ -22,7 +22,8 @@ export async function list(ctx: Ctx) {
 }
 
 export async function equip(ctx: Ctx, p: Params) {
-  const { item } = await owned(ctx, p.item);
+  const { item,stack } = await owned(ctx, p.item);
+  if(stack.condition_percent<=0)throw new GameError('GEAR_BROKEN');
   if (ctx.character.level < (item.metadata.level ?? 1)) throw new GameError('LEVEL_TOO_LOW', { required: item.metadata.level });
   await ctx.db.query(`INSERT INTO equipment_slots VALUES ($1,$2,$3) ON CONFLICT (character_id, slot) DO UPDATE SET item_id=EXCLUDED.item_id`,
     [ctx.character.id, item.metadata.slot, item.id]);
@@ -30,9 +31,11 @@ export async function equip(ctx: Ctx, p: Params) {
 }
 
 export async function unequip(ctx: Ctx, p: Params) {
-  const r = await ctx.db.query('DELETE FROM equipment_slots WHERE character_id=$1 AND slot=lower($2)', [ctx.character.id, p.slot]);
-  if (!r.rowCount) throw new GameError('NOT_EQUIPMENT');
-  return { slot: p.slot.toLowerCase() };
+  const arg=String(p.slot).toLowerCase().replace(/^#/,'');
+  const r=await one(ctx.db,`DELETE FROM equipment_slots q USING items i WHERE q.character_id=$1 AND q.item_id=i.id
+    AND (q.slot=CASE WHEN $2='armor' THEN 'armour' ELSE $2 END OR i.item_key=$2 OR lower(i.name)=$2 OR i.shortcut::text=$2) RETURNING q.slot,i.name AS item`,[ctx.character.id,arg]);
+  if(!r)throw new GameError('NOT_EQUIPMENT');
+  return r;
 }
 
 export async function repair(ctx: Ctx, p: Params) {
@@ -48,6 +51,7 @@ export async function upgrade(ctx: Ctx, p: Params) {
   if (!up) throw new GameError('UNKNOWN_UPGRADE');
   const { item, stack } = await owned(ctx, p.item);
   if (up.slot && up.slot !== item.metadata.slot) throw new GameError('UNKNOWN_UPGRADE');
+  if(item.metadata.valuable)throw new GameError('UNKNOWN_UPGRADE');
   if (stack.metadata.upgrade) throw new GameError('ALREADY_UPGRADED');
   await transfer(ctx, c.world_id, 'gear.upgrade', wallet(c.id), system('fees'), up.cost);
   await ctx.db.query(`UPDATE inventory_stacks SET metadata=jsonb_build_object('upgrade',$2::text) WHERE id=$1`, [stack.id, key]);

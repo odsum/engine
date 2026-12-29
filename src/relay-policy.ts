@@ -27,7 +27,7 @@ export function relayReply(reply:Reply,city:string,publicOnly:boolean):Reply {
     return {text:reply.ok?renderCommandText('Welcome to '+city+'! Try [[look]], [[jobs]] or [[hustle]].'):reply.text,private:false,action:reply.action,ok:reply.ok,...welcome};
   }
   if(PUBLIC.has(reply.action)){
-    let text=reply.ok||['GIG_WRONG_DISTRICT','RAID_WRONG_DISTRICT','RAID_PROTECTED','RAID_TARGET_NOT_FOUND','USE_BANK_HEIST','UNKNOWN_PLACE','ALREADY_THERE','COOLDOWN_ACTIVE','MISSION_EXPIRED','MISSION_UNAVAILABLE','TARGET_NOT_HERE','INVALID_ARGUMENT','JOB_NOT_FOUND','ITEM_NOT_FOUND','ITEM_ON_SALE','MARKET_WRONG_DISTRICT','MARKET_FULL','LISTING_NOT_FOUND','UNEQUIP_FIRST','AMBIGUOUS_TARGET'].includes(reply.errorCode??'')?reply.text:renderCommandText('⚠️ Could not complete that action. Check [[help]] and try again.');
+    let text=reply.ok||['GIG_WRONG_DISTRICT','RAID_WRONG_DISTRICT','RAID_PROTECTED','RAID_TARGET_NOT_FOUND','USE_BANK_HEIST','UNKNOWN_PLACE','ALREADY_THERE','COOLDOWN_ACTIVE','MISSION_EXPIRED','MISSION_UNAVAILABLE','TARGET_NOT_HERE','INVALID_ARGUMENT','JOB_NOT_FOUND','ITEM_NOT_FOUND','ITEM_ON_SALE','MARKET_WRONG_DISTRICT','PAWN_WRONG_DISTRICT','MARKET_FULL','LISTING_NOT_FOUND','UNEQUIP_FIRST','AMBIGUOUS_TARGET'].includes(reply.errorCode??'')?reply.text:renderCommandText('⚠️ Could not complete that action. Check [[help]] and try again.');
     // The offer board is public, but ongoing personal deliveries aren't.
     if(reply.ok&&reply.action==='hustle.list')text=text.split('\n').filter(line=>!line.includes('⏳ yours')).join('\n');
     // No disclosure of bail costs or the outcome of a private investigation.

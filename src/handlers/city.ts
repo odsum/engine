@@ -24,7 +24,8 @@ export async function profile(ctx: Ctx) {
 }
 
 export async function inventory(ctx: Ctx) {
-  return { items: await all(ctx.db, `SELECT i.item_key AS key, i.name,i.shortcut AS code, s.quantity,s.condition_percent AS condition,s.metadata->>'upgrade' AS upgrade, o.code AS "saleCode",o.price_minor AS "salePrice",o.quantity AS "saleQuantity" FROM inventory_stacks s
+  return { items: await all(ctx.db, `SELECT i.item_key AS key, i.name,i.shortcut AS code, s.quantity,s.condition_percent AS condition,s.metadata->>'upgrade' AS upgrade, i.metadata @> '{"valuable":true}'::jsonb AS valuable,i.metadata->>'slot' AS slot,
+    EXISTS(SELECT 1 FROM equipment_slots q WHERE q.character_id=s.character_id AND q.item_id=s.item_id) AS equipped, o.code AS "saleCode",o.price_minor AS "salePrice",o.quantity AS "saleQuantity" FROM inventory_stacks s
     JOIN items i ON i.id=s.item_id LEFT JOIN player_trade_offers o ON o.item_id=s.item_id AND o.seller_id=s.character_id AND o.status='open' WHERE s.character_id=$1 ORDER BY i.name`, [ctx.character.id]) };
 }
 
@@ -101,6 +102,7 @@ export async function sell(ctx: Ctx, p: Params) {
   const c = ctx.character, quantity = p.quantity ?? 1, o = await offer(ctx, p.item);
   const item = await findItem(ctx, c.world_id, o.name);
   if (item.metadata.illegal) throw new GameError('NOT_SELLABLE');
+  if(await one(ctx.db,'SELECT 1 FROM equipment_slots WHERE character_id=$1 AND item_id=$2',[c.id,item.id]))throw new GameError('UNEQUIP_FIRST');
   // Worn equipment is worth less.
   const condition = (await one(ctx.db, 'SELECT condition_percent AS n FROM inventory_stacks WHERE character_id=$1 AND item_id=$2', [c.id, o.item_id]))?.n ?? 100;
   const paid = Math.floor((o.price / 2) * (condition / 100)) * quantity;
@@ -113,6 +115,21 @@ export async function sell(ctx: Ctx, p: Params) {
 
 export async function use(ctx: Ctx, p: Params) {
   const c = ctx.character, i = await findItem(ctx, c.world_id, p.item);
+  if(i.metadata.energyDrink){
+    await settleEffects(ctx,c.world_id);
+    if((await effect(ctx,c.id))?.blocked)throw new GameError('EFFECT_ACTIVE');
+    const seconds=Math.max(1,Math.min(3600,Math.floor(Number(i.metadata.boostSeconds)||90)));
+    const health=await one(ctx.db,'SELECT health,max_health FROM characters WHERE id=$1',[c.id]);
+    const gained=Math.max(0,Math.min(health.max_health-health.health,Math.floor(Number(i.metadata.heal)||0)));
+    if(!gained)throw new GameError('ALREADY_HEALTHY');
+    const crash=Math.max(0,Math.min(gained,Math.floor(Number(i.metadata.crash)||0)));
+    await removeItem(ctx,c.id,i.id,1);
+    const result=await one(ctx.db,'UPDATE characters SET health=LEAST(max_health,health+$2) WHERE id=$1 RETURNING health',[c.id,gained]);
+    await ctx.db.query(`INSERT INTO active_effects(character_id,item_key,ends_at,blocked_until,drawback_applied,health_crash)
+    VALUES($1,$2,clock_timestamp()+make_interval(secs=>$3::int),clock_timestamp()+make_interval(secs=>$3::int),false,$4)
+    ON CONFLICT(character_id) DO UPDATE SET item_key=EXCLUDED.item_key,ends_at=EXCLUDED.ends_at,blocked_until=EXCLUDED.blocked_until,drawback_applied=false,health_crash=EXCLUDED.health_crash`,[c.id,i.item_key,seconds,crash]);
+    return {item:i.name,key:i.item_key,health:result.health,energy:{gained,seconds,crash}};
+  }
   if (i.metadata.substance) {
     if (!ctx.config.substancesEnabled) throw new GameError('SUBSTANCES_OFF');
     if (i.metadata.illegal && (await isOfficer(ctx, c.id))) throw new GameError('OFFICERS_CANNOT');
@@ -125,7 +142,7 @@ export async function use(ctx: Ctx, p: Params) {
       `INSERT INTO active_effects(character_id, item_key, ends_at, blocked_until)
        VALUES ($1,$2, clock_timestamp()+make_interval(secs => $3), clock_timestamp()+make_interval(secs => $4))
        ON CONFLICT (character_id) DO UPDATE SET item_key=EXCLUDED.item_key, ends_at=EXCLUDED.ends_at,
-         blocked_until=EXCLUDED.blocked_until, drawback_applied=false`, [c.id, i.item_key, boost, boost + after]);
+         blocked_until=EXCLUDED.blocked_until, drawback_applied=false,health_crash=0`, [c.id, i.item_key, boost, boost + after]);
   } else {
     if (!i.metadata.heal) throw new GameError('NOT_USABLE');
     await removeItem(ctx, c.id, i.id, 1);

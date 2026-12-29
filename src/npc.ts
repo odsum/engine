@@ -1,3 +1,4 @@
+import {mugValuable} from './valuables.ts';
 import {gear as equippedGear} from './gear.ts';
 // Server-only city encounters. The tick already holds the world transaction lock.
 import { all, one, between, balance, transfer, npcPocket, wallet, emit, grantXp, system, type Character, type World } from './core.ts';
@@ -143,7 +144,8 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
             loss=npcLoot(await balance(w,worldId,wallet(victim.id)),w.config.npcLossCap,w.config.npcLossPercent);
           }
           if(loss)await transfer(w,worldId,'npc.robbery',wallet(victim.id),wallet(crook.id),loss);
-          const won=loss>0;
+          const valuable=success?await mugValuable(w,victim.id,crook.id):undefined;
+          const won=loss>0||!!valuable;
           // The victim remembers the attack, without making the attacker's own aggression self-reinforcing.
           if(victim.is_npc)await remember(w,victim.id,crook.id,'robbery');
           if(won)await grantXp(w,crook.id,12,1);
@@ -151,7 +153,7 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
           await emit(w,moved,'npc.crime',`📰 ${crook.name} ${won?'robbed':'tried to rob'} ${victim.name}.`,'public');
           if(!victim.is_npc){
             await victimCooldown(w,victim); // even an attempt gets a respite
-            await emit(w,victim,'crime.mugged',won?`🚨 ${crook.name} robbed you of ${loss} credits. Your bank is safe.`:`🚨 ${crook.name} tried to rob you. You got away.`);
+            await emit(w,victim,'crime.mugged',won?`🚨 ${crook.name} robbed you of ${loss} credits${valuable?' and '+valuable:''}. Bank and home vault untouched.`:`🚨 ${crook.name} tried to rob you. You got away.`);
           }
         }
       }

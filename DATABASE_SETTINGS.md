@@ -197,3 +197,25 @@ to reset a live city.
 - `short_code_cursor` allocates 1–100 per city (gig, case, trade) or per character (plot). Partial unique indexes protect live codes. Completed entries retain historical codes and immutable IDs.
 - `characters.session_nick` is display-only; `platform_identities` remains authoritative. `characters.base_max_health` is the unarmoured ceiling; item `metadata.healthBonus`, or three times `metadata.defence` when absent, drives the equipped condition-adjusted HP bonus (capped at 100). Health changes proportionally when the ceiling changes.
 - `player_tokens.relay_reserved` and hashed expiring claim codes support secure in-room linking for newly bot-created accounts; do not set legacy rows claimable without verifying the owner.
+
+
+## Gilded (019–020)
+
+New item metadata is in `items.metadata` and the default `game_blueprints`
+catalogue for future worlds. Actual city shop price/stock is
+`business_inventory`; the luxury shop key is `gilded`, grocery is `grocery`,
+and diner is `diner`. Energy values are `heal`, `crash` and `boostSeconds`.
+Each active energy effect tracks the one-time health reduction in
+`active_effects.health_crash`.
+
+`property_definitions.vault_difficulty` (0–100) is separate from alarm and
+police security. `home_vault_items` stores concrete possessions with condition
+and metadata; `pawn_stock` stores actual used market lots, sharing live trade
+codes with player offers. Do not manually create these rows for existing
+inventory; use the normal engine actions to preserve ownership and money ledger.
+Pawn intake/retail rates default to 40%/65% of base value adjusted for condition
+in the trade handler. These rates are currently game rules, not configurable
+DB settings. Existing world-specific item codes are preserved; new entries
+prefer default codes 30–39, then the next free code within 1–100.
+
+Test migration on a disposable copy before updating the live city.

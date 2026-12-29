@@ -1,6 +1,8 @@
 // Original fictional property market. All funds settle through the world-locked ledger.
 import {createHash} from 'node:crypto';
 import { all, one, transfer, balance, bank, wallet, vault, system, emit, type Ctx, type Params } from '../core.ts';
+import {findItem} from '../gear.ts';
+import {vaultItems,storeValuable,takeValuable} from '../valuables.ts';
 import {securityStatus} from '../home-security.ts';
 import { GameError } from '../errors.ts';
 import { inventory, travel } from './city.ts';
@@ -51,7 +53,7 @@ export async function list(ctx:Ctx){
     return {id:p.id,key:p.key,name:p.name,district:p.district,districtName:p.districtName??p.district,level:p.level,active:p.active,
       price:p.marketValue,marketValue:p.marketValue,marketChange:p.marketChange,resale:p.resale,owned:!!d,home:!!d?.is_home,
       pending,rent:d?.rent_minor??p.rent,mortgage,down:quote.down,financedDebt:quote.mortgage,equity:p.resale-mortgage,
-      vault:d?await balance(ctx,ctx.character.world_id,vault(d.id)):0,security:d?securityStatus(d,ctx.config):null};
+      valuables:d?(await vaultItems(ctx,d.id)).length:0,vault:d?await balance(ctx,ctx.character.world_id,vault(d.id)):0,security:d?securityStatus(d,ctx.config):null};
   }));
   return {properties,pending:properties.reduce((n,p)=>n+p.pending,0),rentPerHour:properties.filter(p=>p.owned).reduce((n,p)=>n+p.rent,0),cap:ctx.config.propertyRentCapHours};
 }
@@ -95,6 +97,7 @@ export async function pay(ctx:Ctx,p:Params){
 }
 export async function sell(ctx:Ctx,p:Params){
   const c=ctx.character,{p:def,d}=await getDeed(ctx,p.property_id);
+  if((await vaultItems(ctx,d.id)).length)throw new GameError('VAULT_NOT_EMPTY');
   const rent=await settleDeed(ctx,d),debt=rent.mortgage,price=def.resale;
   const saved=await balance(ctx,c.world_id,vault(d.id));
   await transfer(ctx,c.world_id,'property.vault.close',vault(d.id),bank(c.id),saved);
@@ -107,16 +110,19 @@ export async function sell(ctx:Ctx,p:Params){
 }
 export async function homeStatus(ctx:Ctx){
   const current=await pickHome(ctx),c=ctx.character;
-  const incidents=await all(ctx.db,`SELECT i.property_name AS property,i.sleeping,i.defended,i.alarm,i.patrol,i.outcome,i.lost_minor AS loss,i.occurred_at AS "at",
+  const incidents=await all(ctx.db,`SELECT i.property_name AS property,i.sleeping,i.defended,i.alarm,i.patrol,i.outcome,i.lost_minor AS loss,i.lost_item_name AS "lostItem",i.vault_opened AS "vaultOpened",i.occurred_at AS "at",
       a.name AS attacker FROM home_incidents i JOIN characters a ON a.id=i.attacker_id WHERE i.owner_id=$1 ORDER BY i.occurred_at DESC LIMIT 5`,[c.id]);
   const bag=(await inventory(ctx)).items,gear=await gearList(ctx);
   return {home:current?{id:current.p.id,name:current.p.name,district:current.p.district,districtName:current.p.districtName??current.p.district,
-    here:current.p.districtId===c.district_id,vault:await balance(ctx,c.world_id,vault(current.d.id)),mortgage:Number(current.d.mortgage_minor),security:securityStatus(current.d,ctx.config)}:null,bag,gear,incidents};
+    here:current.p.districtId===c.district_id,valuables:await vaultItems(ctx,current.d.id),vault:await balance(ctx,c.world_id,vault(current.d.id)),mortgage:Number(current.d.mortgage_minor),security:securityStatus(current.d,ctx.config)}:null,bag,gear,incidents};
 }
 export async function selectHome(ctx:Ctx,p:Params){
   if(p.property_id===undefined)return homeStatus(ctx);
   const {d}=await getDeed(ctx,p.property_id),c=ctx.character;
-  // One base per city. Deeds and vault contents stay with each property.
+  // Prevent risk-free hiding by switching the active home with valuables inside.
+  const old=await pickHome(ctx);
+  if(old&&old.d.id!==d.id&&(await vaultItems(ctx,old.d.id)).length)throw new GameError('VAULT_NOT_EMPTY');
+  // One base per city. Cash vault balances remain with their deeds.
   await ctx.db.query('UPDATE property_deeds SET is_home=false WHERE character_id=$1 AND city_id=$2 AND is_home AND id<>$3',[c.id,c.city_id,d.id]);
   await ctx.db.query('UPDATE property_deeds SET is_home=true WHERE id=$1',[d.id]);
   return homeStatus(ctx);
@@ -141,6 +147,16 @@ async function vaultMove(ctx:Ctx,p:Params,deposit:boolean){
 }
 export const vaultDeposit=(ctx:Ctx,p:Params)=>vaultMove(ctx,p,true);
 export const vaultWithdraw=(ctx:Ctx,p:Params)=>vaultMove(ctx,p,false);
+async function vaultItemMove(ctx:Ctx,p:Params,store:boolean){
+ const h=await pickHome(ctx);if(!h)throw new GameError('NO_HOME');
+ if(h.p.districtId!==ctx.character.district_id)throw new GameError('HOME_NOT_HERE');
+ const item=await findItem(ctx,ctx.character.world_id,p.item);
+ if(store)await storeValuable(ctx,ctx.character.id,h.d.id,item);
+ else await takeValuable(ctx,ctx.character.id,h.d.id,item.id);
+ return {item:item.name,key:item.item_key,name:h.p.name};
+}
+export const vaultStore=(ctx:Ctx,p:Params)=>vaultItemMove(ctx,p,true);
+export const vaultTake=(ctx:Ctx,p:Params)=>vaultItemMove(ctx,p,false);
 
 // Remote purchase from the bank: no need to travel to your own home just to hire security.
 async function upgradeSecurity(ctx:Ctx,patrol:boolean){

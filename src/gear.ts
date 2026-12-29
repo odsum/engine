@@ -23,11 +23,12 @@ export async function settleEffects(w: World, worldId: string) {
   const due = await all(w.db,
     `UPDATE active_effects e SET drawback_applied=true FROM characters c
      WHERE c.id=e.character_id AND c.world_id=$1 AND e.ends_at<=clock_timestamp() AND NOT e.drawback_applied
-     RETURNING c.*, e.item_key`, [worldId]);
+     RETURNING c.*, e.item_key,e.health_crash`, [worldId]);
   for (const c of due) {
-    if (c.item_key !== 'neon') continue;
-    await w.db.query('UPDATE characters SET health=GREATEST(1, health-15) WHERE id=$1', [c.id]);
-    await emit(w, c, 'substance.crash', '🫠 The Neon wore off: -15 ❤️');
+    const crash=c.item_key==='neon'?15:Number(c.health_crash??0);
+    if(!crash)continue;
+    await w.db.query('UPDATE characters SET health=GREATEST(1, health-$2) WHERE id=$1', [c.id,crash]);
+    await emit(w,c,c.item_key==='neon'?'substance.crash':'energy.crash',`⚡ ${c.item_key==='neon'?'Neon':'Energy boost'} wore off: -${crash} ❤️`);
   }
 }
 
@@ -69,7 +70,7 @@ export async function wear(w: World, characterId: string) {
   await w.db.query(
     `UPDATE inventory_stacks s SET condition_percent=GREATEST(0, condition_percent -
        CASE WHEN s.metadata->>'upgrade'='reinforced' THEN 3 ELSE 5 END)
-     FROM equipment_slots q WHERE q.character_id=s.character_id AND q.item_id=s.item_id AND s.character_id=$1`, [characterId]);
+     FROM equipment_slots q JOIN items i ON i.id=q.item_id WHERE q.character_id=s.character_id AND q.item_id=s.item_id AND s.character_id=$1 AND NOT (i.metadata @> '{"valuable":true}'::jsonb)`, [characterId]);
 }
 
 // Work gear only wears when its complete salary bonus was actually used.

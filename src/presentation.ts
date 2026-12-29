@@ -48,9 +48,9 @@ export function presentation(r: Result,catalog:Catalog=EMPTY_CATALOG): Visual | 
     const action = r.action.split('.')[0];
     if (['shop', 'item', 'gear', 'stash', 'street', 'grow'].includes(action)) v.primary = find('item', d.key ?? d.item);
     if (action === 'job') v.primary = find('job', d.title);
-    if (action === 'crime' || action === 'police') v.primary = find('npc', d.target ?? d.suspect) ?? find('item', d.item ?? d.loot);
-    if (action === 'heist') v.primary = find('business', d.business??d.bank)??find('district',d.district);
-    if(action==='estate') v.primary=find('district',d.home?.district??d.district);
+    if (action === 'crime' || action === 'police') v.primary = find('npc', d.target ?? d.suspect) ?? find('item', d.valuable ?? d.item ?? d.loot);
+    if (action === 'heist') v.primary = find('item',d.loot)??find('business', d.business??d.bank)??find('district',d.district);
+    if(action==='estate') v.primary=find('item',d.key??d.item)??find('district',d.home?.district??d.district);
     if(action==='market')v.primary=find('business','street-market');
     if (action === 'bank') v.primary = find('business', 'bank');
   }
