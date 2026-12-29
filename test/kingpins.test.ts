@@ -13,8 +13,31 @@ test('new database content has two distinct high-level kingpins, crews, valid ge
  assert.equal(npcGoal('kingpin',25,0,true,500),'recruit');assert.match(sql,/provision_kingpin_crews/);
 });
 test('public camera feed scopes health and fictional district to allowed city roster',async()=>{
- const rows=[{username:'alice',name:'Alice',level:5,health:64,district:{slug:'market',name:'Little Italy'},status:'active'}];
- const db={query:async(sql:string,args:any[])=>{assert.deepEqual(args,['world','city','sc',['alice']]);assert.match(sql,/c.city_id=\$2/);assert.match(sql,/p.provider_user_id=ANY/);assert.match(sql,/c.health\*100/);assert.doesNotMatch(sql,/wallet|inventory|bank/);return {rows};}};
- assert.deepEqual(await roomLevels(db as any,'world','city','sc',['alice']),rows);
+ const player={username:'alice',name:'Alice',level:5,health:64,district:{slug:'market',name:'Little Italy'},status:'active'};
+ const rows=[
+   {...player,experience:'600',base_xp:'120',growth_factor:'1'},
+   {...player,username:'bob',experience:'400',base_xp:null,growth_factor:null},
+   {...player,username:'carol',experience:100000,base_xp:null,growth_factor:null},
+   {...player,username:'dave',experience:0,base_xp:null,growth_factor:null},
+ ];
+ let queries=0;
+ const db={query:async(sql:string,args:any[])=>{
+   queries++;
+   assert.deepEqual(args,['world','city','sc',['alice','bob','carol','dave']]);
+   assert.match(sql,/c.city_id=\$2/);assert.match(sql,/p.provider_user_id=ANY/);
+   assert.match(sql,/c.health\*100/);assert.match(sql,/c.experience,w.config->>'baseXp' AS base_xp/);
+   assert.doesNotMatch(sql,/wallet|inventory|bank/);
+   // The XP expression does not use nested SQL math (which previously
+   // contained an unmatched parenthesis and failed at AS).
+   assert.doesNotMatch(sql,/power\(|floor\(/);
+   return {rows};
+ }};
+ assert.deepEqual(await roomLevels(db as any,'world','city','sc',['alice','bob','carol','dave']),[
+   {...player,xp:100},
+   {...player,username:'bob',xp:36},
+   {...player,username:'carol',xp:100},
+   {...player,username:'dave',xp:0},
+ ]);
  assert.deepEqual(await roomLevels(db as any,'world','city','sc',[]),[]);
+ assert.equal(queries,1);
 });

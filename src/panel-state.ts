@@ -5,7 +5,7 @@ import {list as estateList,homeStatus} from './handlers/estate.ts';
 import { profile,inventory,look,shop } from './handlers/city.ts';
 import {list as marketList} from './handlers/trade.ts';
 import { COMMANDS } from './commands.ts';
-import { DEFAULTS } from './config.ts';
+import { DEFAULTS,requiredXp } from './config.ts';
 import { licensed,holdsContraband,carriedSubstances,effect } from './gear.ts';
 import type { Db } from './db.ts';
 import type pg from 'pg';
@@ -43,11 +43,22 @@ export async function panelState(db:Db,worldId:string,cityId:string,provider:str
 }
 export async function roomLevels(db:pg.Pool,worldId:string,cityId:string,provider:string,users:string[]){
   if(!users.length)return [];
-  return (await db.query(`SELECT p.provider_user_id AS username,COALESCE(c.session_nick,c.name) AS name,c.level,LEAST(100,GREATEST(0,round(c.health*100.0/c.max_health)))::int AS health,
-    LEAST(100,GREATEST(0,round(c.experience*100.0/GREATEST(1,floor(COALESCE((w.config->>'baseXp')::numeric,100)*power(c.level::numeric,COALESCE((w.config->>'growthFactor')::numeric,1.5))))))::int AS xp,
+  const {rows}=await db.query(`SELECT p.provider_user_id AS username,COALESCE(c.session_nick,c.name) AS name,c.level,LEAST(100,GREATEST(0,round(c.health*100.0/c.max_health)))::int AS health,
+    c.experience,w.config->>'baseXp' AS base_xp,w.config->>'growthFactor' AS growth_factor,
     jsonb_build_object('slug',d.slug,'name',d.name) AS district,c.status FROM characters c JOIN worlds w ON w.id=c.world_id
     JOIN districts d ON d.id=c.district_id AND d.city_id=c.city_id
     JOIN player_accounts a ON a.id=c.account_id JOIN platform_identities p ON p.account_id=a.id
     WHERE c.world_id=$1 AND c.city_id=$2 AND p.provider=$3 AND p.provider_user_id=ANY($4::text[])
-    AND NOT a.is_npc AND a.status='active' AND c.status IN ('active','jailed','hospitalized') ORDER BY p.provider_user_id`,[worldId,cityId,provider,users])).rows;
+    AND NOT a.is_npc AND a.status='active' AND c.status IN ('active','jailed','hospitalized') ORDER BY p.provider_user_id`,[worldId,cityId,provider,users]);
+  // Use the same XP threshold as the character profile. Do not return raw
+  // experience or world configuration through the public camera feed.
+  return rows.map(({username,name,level,health,district,status,experience,base_xp,growth_factor})=>{
+    const base=Number(base_xp??DEFAULTS.baseXp),growth=Number(growth_factor??DEFAULTS.growthFactor);
+    const next=requiredXp(level,{...DEFAULTS,
+      baseXp:Number.isFinite(base)?base:DEFAULTS.baseXp,
+      growthFactor:Number.isFinite(growth)?growth:DEFAULTS.growthFactor});
+    const percent=Math.round(Number(experience)*100/Math.max(1,next));
+    const xp=Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):0;
+    return {username,name,level,health,xp,district,status};
+  });
 }

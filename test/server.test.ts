@@ -240,9 +240,9 @@ test('player panel snapshot is private, read-only and camera levels are city sco
   assert.ok(!result.body.people.some((p:any)=>'wallet' in p||'health' in p||'affinity' in p));
   await call('/v1/rooms/panel-city/leave',b,{});
   const levels=(await call('/v1/rooms/panel-city/events?after=0&levelUser=panelpeer&levelUser=panelother',a)).body.players;
-  assert.deepEqual(levels,[{username:'panelpeer',name:'Panel Peer',level:1,health:100,district:{slug:'market',name:'Little Italy'},status:'active'},{username:'paneltester',name:'Panel Tester',level:1,health:100,district:{slug:'market',name:'Little Italy'},status:'active'}]);
+  assert.deepEqual(levels,[{username:'panelpeer',name:'Panel Peer',level:1,health:100,xp:0,district:{slug:'market',name:'Little Italy'},status:'active'},{username:'paneltester',name:'Panel Tester',level:1,health:100,xp:0,district:{slug:'market',name:'Little Italy'},status:'active'}]);
   await say('panel-city',a,'?go downtown');
-  await pool.query('UPDATE characters SET health=61 WHERE session_nick=$1',['Panel Tester']);
+  await pool.query('UPDATE characters SET health=61,experience=50 WHERE session_nick=$1',['Panel Tester']);
   const updated=(await call('/v1/rooms/panel-city/events?after=0&levelUser=panelpeer',a)).body.players;
-  assert.deepEqual(updated.find((p:any)=>p.username==='paneltester'),{username:'paneltester',name:'Panel Tester',level:1,health:61,district:{slug:'downtown',name:'Downtown'},status:'active'});
+  assert.deepEqual(updated.find((p:any)=>p.username==='paneltester'),{username:'paneltester',name:'Panel Tester',level:1,health:61,xp:50,district:{slug:'downtown',name:'Downtown'},status:'active'});
 });
