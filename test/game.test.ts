@@ -718,3 +718,25 @@ test('kingpin expansion migrates an existing city and provisions new cities once
   await pool.query(migration);assert.deepEqual(await check(),bosses);
   await seed(pool,'legacy-expansion-test','second-city','Second City');assert.equal((await check()).length,4);
 });
+
+test('personal incident dashboard persists actual private victim events, including without a property',async()=>{
+  await ok('alertattacker','?join AlertAttacker',/Welcome/);
+  await ok('alertvictim','?join AlertVictim',/Welcome/);
+  await at('AlertAttacker','market');await at('AlertVictim','market');
+  await rest();await ok('alertattacker','?mug AlertVictim',/You got/,win);
+  await rest();await ok('alertattacker','?fight AlertVictim',/You beat|won/,win);
+  const id=await idOf('AlertVictim'),other=await idOf('AlertAttacker');
+  const city=(await q('SELECT city_id FROM characters WHERE id=$1',[id]))[0].city_id;
+  // Includes a misleading public event addressed to another person and an
+  // already-delivered private event. Only the actual victim sees their history.
+  await q(`INSERT INTO game_events(world_id,city_id,actor_character_id,event_type,visibility,payload)
+    VALUES($1,$2,$3,'crime.mugged','public','{"text":"public decoy"}')`,[world,city,other]);
+  await q("UPDATE game_events SET delivered_at=now() WHERE actor_character_id=$1",[id]);
+  const {panelState}=await import('../src/panel-state.ts');
+  const victim=await panelState(pool,world,city,'test','alertvictim');
+  const attacker=await panelState(pool,world,city,'test','alertattacker');
+  assert.equal(victim.home?.home,null);
+  assert.ok(victim.home?.alerts.some((a:any)=>a.type==='crime.mugged'&&a.text.includes('AlertAttacker')));
+  assert.ok(victim.home?.alerts.some((a:any)=>a.type==='crime.attacked'));
+  assert.ok(!attacker.home?.alerts.some((a:any)=>a.text.includes('public decoy')||a.type==='crime.mugged'&&a.text.includes('AlertAttacker')));
+});

@@ -68,6 +68,7 @@ export async function fight(ctx: Ctx, p: Params) {
   await recordCrime(ctx, c, 'fight', won ? 'success' : 'failed', me.firearm ? 23 : 8, me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
   const memory=t.is_npc?await remember(ctx,t.id,c.id,'fight'):null;
   const xp = await streetReward(ctx,won&&t.is_npc);
+  if(!t.is_npc)await emit(ctx,t,'crime.attacked',won?`🥊 ${c.name} attacked you. You lost ${damage} health.`:`🥊 ${c.name} attacked you. You fought them off.`);
   await emit(ctx, c, 'crime.fight', `🥊 ${c.name} attacked ${t.name} and ${won ? 'won' : 'lost'}`, 'public');
   return { target: t.name, won, damage, weapons: me.items, hospital, ...(memory?{relationship:memory.relationship}:{}), ...xp };
 }
@@ -85,8 +86,8 @@ export async function mug(ctx: Ctx, p: Params) {
     loot = Math.min(cash, between(ctx.rng, 20, 80));
     await transfer(ctx, c.world_id, 'crime.mug', wallet(t.id), wallet(c.id), loot);
     valuable=await mugValuable(ctx,t.id,c.id);
-    if (!t.is_npc) await emit(ctx, t, 'crime.mugged', `😠 ${c.name} mugged you for ${loot}${valuable?' and '+valuable:''}. Bank and home vault untouched.`);
   }
+  if(!t.is_npc)await emit(ctx,t,'crime.mugged',won?`😠 ${c.name} mugged you for ${loot}${valuable?' and '+valuable:''}. Bank and home vault untouched.`:`🚨 ${c.name} tried to rob you. You got away.`);
   await wear(ctx,c.id);await wear(ctx,t.id);
   await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance,t.id,{valuable});
   const memory=t.is_npc?await remember(ctx,t.id,c.id,'mug'):null;

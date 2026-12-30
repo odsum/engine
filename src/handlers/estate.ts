@@ -108,13 +108,24 @@ export async function sell(ctx:Ctx,p:Params){
   if(d.is_home)await ctx.db.query(`UPDATE property_deeds SET is_home=true WHERE id=(SELECT id FROM property_deeds WHERE character_id=$1 AND city_id=$2 ORDER BY acquired_at,id LIMIT 1)`,[c.id,c.city_id]);
   return {id:def.id,name:def.name,price:price-debt,rent:rent.net,debtPaid:debt+rent.debtPaid,vaultReturned:saved,marketValue:def.marketValue,district:def.district};
 }
+// The existing durable outbox is also the private incident history. Restrict
+// by authenticated character ID and visibility; never match public story text.
+export const PERSONAL_ALERT_TYPES=['home.raid.alert','crime.mugged','crime.attacked','npc.protection.retaliation','npc.protection.warning','police.searched','police.arrest.details','police.released','court.verdict','hospital.admitted','hospital.recovered','trade.received','organization.invited'];
+export async function personalAlerts(ctx:Ctx){
+  const c=ctx.character;
+  return all(ctx.db,`SELECT id,event_type AS type,payload->>'text' AS text,created_at AS at
+    FROM game_events WHERE world_id=$1 AND actor_character_id=$2
+      AND visibility='character_private' AND event_type=ANY($3::text[])
+      AND jsonb_typeof(payload->'text')='string'
+    ORDER BY id DESC LIMIT 25`,[c.world_id,c.id,PERSONAL_ALERT_TYPES]);
+}
 export async function homeStatus(ctx:Ctx){
   const current=await pickHome(ctx),c=ctx.character;
   const incidents=await all(ctx.db,`SELECT i.property_name AS property,i.sleeping,i.defended,i.alarm,i.patrol,i.outcome,i.lost_minor AS loss,i.lost_item_name AS "lostItem",i.vault_opened AS "vaultOpened",i.occurred_at AS "at",
       a.name AS attacker FROM home_incidents i JOIN characters a ON a.id=i.attacker_id WHERE i.owner_id=$1 ORDER BY i.occurred_at DESC LIMIT 5`,[c.id]);
-  const bag=(await inventory(ctx)).items,gear=await gearList(ctx);
+  const bag=(await inventory(ctx)).items,gear=await gearList(ctx),alerts=await personalAlerts(ctx);
   return {home:current?{id:current.p.id,name:current.p.name,district:current.p.district,districtName:current.p.districtName??current.p.district,
-    here:current.p.districtId===c.district_id,valuables:await vaultItems(ctx,current.d.id),vault:await balance(ctx,c.world_id,vault(current.d.id)),mortgage:Number(current.d.mortgage_minor),security:securityStatus(current.d,ctx.config)}:null,bag,gear,incidents};
+    here:current.p.districtId===c.district_id,valuables:await vaultItems(ctx,current.d.id),vault:await balance(ctx,c.world_id,vault(current.d.id)),mortgage:Number(current.d.mortgage_minor),security:securityStatus(current.d,ctx.config)}:null,bag,gear,incidents,alerts};
 }
 export async function selectHome(ctx:Ctx,p:Params){
   if(p.property_id===undefined)return homeStatus(ctx);

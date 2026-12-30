@@ -4,7 +4,7 @@ A persistent multiplayer text RPG. The Node.js engine owns the game rules, datab
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.17.35 — Milestone** (migrations through 022).
+This edition pairs with DAYZVIEW **0.17.37 — Personal alerts** (migrations through 023).
 
 ![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
 
@@ -749,3 +749,14 @@ relationships. The operator dashboard shows aggregate NPC economic activity.
 Migration 021 adds durable economy state and world settings without resetting
 existing characters, inventories or deeds. Back up the database before
 restarting the engine. See [DATABASE_SETTINGS.md](DATABASE_SETTINGS.md).
+
+### 0.17.37 — Personal alerts and boutique art (migration 023)
+
+The authenticated player panel's `home.alerts` contains the latest 25 private
+personal incident records, even when the character has no home. The query
+uses the existing durable event outbox and is scoped to the player's world
+and character ID. Player fights and attempted or completed muggings now
+generate explicit private victim events. Public news remains separate.
+Migration 023 adds a non-destructive index for the dashboard; restart the
+engine normally to apply it. Four existing Gilded catalogue items from
+migration 022 have new original artwork shared with DAYZVIEW.
