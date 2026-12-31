@@ -13,6 +13,7 @@ import { talk, news } from './handlers/social.ts';
 import { skills } from './skills.ts';
 import * as training from './handlers/training.ts';
 import * as raids from './handlers/raids.ts';
+import * as vehicles from './handlers/vehicles.ts';
 import * as estate from './handlers/estate.ts';
 import { status as hospital, treat } from './hospital.ts';
 import { court } from './sentencing.ts';
@@ -81,6 +82,11 @@ export const COMMANDS: Command[] = [
   def('skills', 'skills.list', 'Your skill levels', 'query', skills),
   def('academy', 'training.list', 'Community workshops', 'query', training.academy),
   def('train', 'training.train', 'Build a skill at a workshop', 'mutation', training.train, { skill: str }, { cooldownKey: 'trainingCooldownSeconds' }),
+  def('cars|garage','vehicle.list','Vehicle catalog and home garage','query',vehicles.list),
+  def('car buy','vehicle.buy','Buy a car and park at home','mutation',vehicles.buy,{item:str}),
+  def('car sell','vehicle.sell','Sell a car to the dealership','mutation',vehicles.sell,{code:num}),
+  def('car park','vehicle.park','Move a car to your selected home','mutation',vehicles.park,{code:num}),
+  def('gym','training.gym','Train conditioning at the Downtown gym','mutation',training.gym,{}, {cooldownKey:'gymCooldownSeconds'}),
   def('properties|property|estate', 'estate.list', 'Your property portfolio', 'query', estate.list),
   def('property buy', 'estate.buy', 'Purchase a local property unit using your bank balance', 'mutation', estate.buy, {property_id:num}),
   def('property mortgage', 'estate.finance', 'Buy property with a down payment and a rent-serviced mortgage', 'mutation', estate.finance, {property_id:num}),

@@ -93,7 +93,7 @@ test('dashboard is room-key scoped and returns only public city roster, NPCs and
     queries.push(sql);
     if(sql.startsWith('SELECT r.city_id'))return {rows:[{city_id:'city',name:'alpha'}]};
     if(sql.includes('max(id)'))return {rows:[{n:5}]};
-    if(sql.startsWith('SELECT c.name,c.status'))return {rows:[{name:'Alpha',status:'active',world_status:'active',secret:'hidden'}]};
+    if(sql.startsWith('SELECT COALESCE(c.display_alias,c.name) AS name,c.status'))return {rows:[{name:'Alpha',status:'active',world_status:'active',secret:'hidden'}]};
     if(sql.includes('SELECT COALESCE(c.session_nick,c.name) AS name,c.npc_role,a.is_npc'))return {rows:[
       {name:'Player One',username:'player1',district_slug:'market',is_npc:false,balance:98765,health:7},
       {name:'Host Avatar',username:'host1',district_slug:'market',is_npc:false},

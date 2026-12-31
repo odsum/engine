@@ -9,7 +9,7 @@ export const EMPTY_CATALOG:Catalog={DISTRICTS:[],ITEMS:[],BUSINESSES:[],JOBS:[],
 // A single statement gives a consistent catalogue snapshot, scoped by both IDs.
 export async function loadCatalog(db:pg.Pool|pg.PoolClient,worldId:string,cityId:string):Promise<Catalog>{
   const {rows}=await db.query(`SELECT jsonb_build_object(
-    'CITY',jsonb_build_object('slug',c.slug,'name',c.name),
+    'CITY',jsonb_build_object('slug',c.slug,'name',COALESCE(c.display_alias,c.name)),
     'DISTRICTS',COALESCE((SELECT jsonb_agg(jsonb_build_object('slug',d.slug,'name',d.name,'shortcut',d.shortcut,'emoji',d.emoji,'security',d.security_rating,'bailPercent',COALESCE(d.bail_percent,100)) ORDER BY d.shortcut NULLS LAST,d.slug) FROM districts d WHERE d.city_id=c.id AND d.world_id=c.world_id),'[]'::jsonb),
     'ITEMS',COALESCE((SELECT jsonb_agg(jsonb_build_object('key',i.item_key,'name',i.name,'price',i.base_value_minor,'shortcut',i.shortcut,'emoji',i.emoji,'meta',i.metadata) ORDER BY i.shortcut NULLS LAST,i.item_key) FROM items i WHERE i.world_id=c.world_id),'[]'::jsonb),
     'BUSINESSES',COALESCE((SELECT jsonb_agg(jsonb_build_object('key',b.business_key,'name',b.name,'district',d.slug,'emoji',b.emoji,'sells',COALESCE((SELECT jsonb_agg(i.item_key ORDER BY i.item_key) FROM business_inventory bi JOIN items i ON i.id=bi.item_id AND i.world_id=c.world_id WHERE bi.business_id=b.id),'[]'::jsonb)) ORDER BY b.business_key) FROM businesses b JOIN districts d ON d.id=b.district_id WHERE b.city_id=c.id AND b.world_id=c.world_id AND b.status='open'),'[]'::jsonb),

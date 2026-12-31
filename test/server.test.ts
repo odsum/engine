@@ -92,7 +92,7 @@ test('bot-only players join the shared world, reserve their account and receive 
     FROM characters c JOIN platform_identities p ON p.account_id=c.account_id
     WHERE p.provider='stumblechat' AND p.provider_user_id='bot_alice'`);
   const result=await bot('events',{after:start.body.cursor,online:['bot_alice','bot_bob']});
-  assert.ok(result.body.events.some((e:any)=>e.room && /Bot Alice arrived/.test(e.text)));
+  assert.ok(result.body.events.some((e:any)=>e.room && /Bot Alice rolled/.test(e.text)));
   assert.ok(!result.body.events.some((e:any)=>e.type==='test.private'));
   const quiet=await bot('events',{after:start.body.cursor,online:[],news:false});
   assert.equal(quiet.body.events.length,0);assert.ok(quiet.body.cursor>=result.body.cursor);

@@ -43,6 +43,13 @@ export async function seed(pool: pg.Pool, worldSlug = 'main', requestedSlug?: st
       await insert(db,'businesses',{id:business(b.key),world_id:world,city_id:city,district_id:district(b.district),business_key:b.key,name:b.name,business_type:b.key,emoji:b.emoji});
       for(const key of b.sells){const i=items.get(key);if(i)await insert(db,'business_inventory',{business_id:business(b.key),item_id:i.id,quantity:20,unit_price_minor:i.base_value_minor});}
     }
+    const carDistrict=[...C.DISTRICTS].sort((a,b)=>stableId(city,a.slug).localeCompare(stableId(city,b.slug)))[0];
+    if(carDistrict){
+      await insert(db,'businesses',{id:business('dealership'),world_id:world,city_id:city,district_id:district(carDistrict.slug),business_key:'dealership',name:'Motor Row',business_type:'dealership',emoji:'🚗'});
+      await db.query(`INSERT INTO business_inventory(business_id,item_id,quantity,unit_price_minor)
+        SELECT $1,id,8,base_value_minor FROM items WHERE world_id=$2 AND metadata @> '{"vehicle":true}' ON CONFLICT DO NOTHING`,[business('dealership'),world]);
+    }
+    if(C.DISTRICTS.some(d=>d.slug==='downtown'))await insert(db,'businesses',{id:business('gym'),world_id:world,city_id:city,district_id:district('downtown'),business_key:'gym',name:'Iron District Gym',business_type:'gym',emoji:'💪'});
     if(C.BUSINESSES.some((b:any)=>b.key==='bank'))await insert(db,'bank_locations',{id:stableId(city,'vault'),world_id:world,city_id:city,business_id:business('bank'),name:'First Vale Bank',difficulty:50,min_reward_minor:600,max_reward_minor:1500});
     await insert(db,'police_departments',{id:dept,world_id:world,city_id:city,name:'Vale PD'});
     for(const n of C.NPCS){

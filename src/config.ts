@@ -22,6 +22,7 @@ export const DEFAULTS = {
   npcVictimCooldownSeconds: 600, bagExposureSeconds: 1800, npcPlayerTargetChance: 0.35, npcLossCap: 20, npcLossPercent: 10,
   npcEconomyEnabled:true,npcKingpinCapital:4500,npcBossCapital:1800,npcPoliceCapital:350,npcWalletReserve:100,npcMaxProperties:3,npcSavingsCap:5000,
   substancesEnabled: true, effectSeconds: 900, comedownSeconds: 300, carryLimit: 10, stashLimit: 50,
+  gymCooldownSeconds:180,gymCost:15,gymSkillXp:18,dealerTradeBonusPercent:15,dealerTerritoryDeals:3,crewFeudSeconds:1800,vehicleResalePercent:65,
   demandPerHour: 10, licenceCost: 300, growCycleSeconds: 600,
 };
 export type Config = typeof DEFAULTS;

@@ -28,3 +28,10 @@ export async function train(ctx:Ctx,p:Params){
   await transfer(ctx,c.world_id,'training.fee',wallet(c.id),system('fees'),cost);
   return {skill:await learn(ctx,key,gain),gain,cost};
 }
+
+export async function gym(ctx:Ctx){
+ const c=ctx.character;
+ if(!await one(ctx.db,"SELECT 1 FROM districts WHERE id=$1 AND slug='downtown'",[c.district_id]))throw new GameError('ACADEMY_WRONG_DISTRICT');
+ await transfer(ctx,c.world_id,'gym.training',wallet(c.id),system('fees'),ctx.config.gymCost);
+ return {skill:await learn(ctx,'conditioning',ctx.config.gymSkillXp),cost:ctx.config.gymCost};
+}

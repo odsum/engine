@@ -17,7 +17,7 @@ export async function profile(ctx: Ctx) {
   const hp=await one(ctx.db,`SELECT effective_health(c.health,c.max_health,e.energy_peak,e.energy_started_at,e.ends_at) AS health
     FROM characters c LEFT JOIN active_effects e ON e.character_id=c.id WHERE c.id=$1`,[c.id]);
   return {
-    name: c.name, level: c.level, experience: c.experience, nextLevelAt: requiredXp(c.level, ctx.config),
+    cityName:(await one(ctx.db,'SELECT COALESCE(display_alias,name) AS name FROM cities WHERE id=$1',[c.city_id])).name, name: c.name, level: c.level, experience: c.experience, nextLevelAt: requiredXp(c.level, ctx.config),
     reputation: c.reputation, health: hp.health, maxHealth:c.max_health, bonusHealth:Math.max(0,hp.health-c.max_health), status: c.status, wanted: await stars(ctx, c.id),
     job: job?.title ?? null, crew: crew?.name ?? null,
     ...(c.status==='jailed'?{jail:await jailStatus(ctx,c.id)}:{}),
@@ -33,7 +33,7 @@ export async function inventory(ctx: Ctx) {
 }
 
 export async function map(ctx: Ctx) {
-  const city = await one(ctx.db, 'SELECT name FROM cities WHERE id=$1', [ctx.character.city_id]);
+  const city = await one(ctx.db, 'SELECT COALESCE(display_alias,name) AS name FROM cities WHERE id=$1', [ctx.character.city_id]);
   return { city: city.name, districts: await all(ctx.db,
     `SELECT d.slug, d.name, d.id=$2 AS here, COALESCE(string_agg(b.name, ', ' ORDER BY b.name),'') AS places
      FROM districts d LEFT JOIN businesses b ON b.district_id=d.id WHERE d.city_id=$1
@@ -90,7 +90,8 @@ export async function buy(ctx: Ctx, p: Params) {
   await requireCombatSpace(ctx,c.id,item);
   if ((m.substance || m.growSeed) && !ctx.config.substancesEnabled) throw new GameError('SUBSTANCES_OFF');
   if ((m.illegal || m.licence) && (await isOfficer(ctx, c.id))) throw new GameError('OFFICERS_CANNOT');
-  if(m.growSeed&&!(await isDealer(ctx,c.id)))throw new GameError('DEALERS_ONLY');
+  if(m.growSeed&&await isOfficer(ctx,c.id))throw new GameError('FORBIDDEN');
+  if(m.vehicle)throw new GameError('NOT_USABLE');
   if (c.level < (m.level ?? 1)) throw new GameError('LEVEL_TOO_LOW', { required: m.level });
   if (m.slot && quantity + ((await assetStock(ctx,c.id,o.item_id))?.quantity ?? 0) > 1)
     throw new GameError('ALREADY_OWNED');

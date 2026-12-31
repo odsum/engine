@@ -1,3 +1,5 @@
+import {learn} from './skills.ts';
+import {crewRetaliation} from './territory.ts';
 import {protectBusinesses,retaliate} from './npc-protection.ts';
 import {advanceNpcEconomy} from './npc-economy.ts';
 import {mugValuable} from './valuables.ts';
@@ -39,6 +41,20 @@ async function advanceResident(w:World, residents:Resident[], activeIds:string[]
   const npcs=residents.filter(r=>r.is_npc);
   const npc=weightedTarget(w.rng,npcs,r=>r.npc_role==='kingpin'?4:r.npc_role==='criminal'?3:1);if(!npc)return;
   const role=npc.npc_role??'resident';
+  const friend=pick(w,npcs.filter(n=>n.id!==npc.id&&n.district_id===npc.district_id));
+  if(friend&&w.rng()<.4){await remember(w,npc.id,friend.id,'talk');await remember(w,friend.id,npc.id,'talk');}
+  if(w.rng()<.15&&role!=='police')await learn({...w,character:npc},'conditioning',w.config.gymSkillXp);
+  if(role!=='police'&&role!=='criminal'&&role!=='boss'&&role!=='kingpin'){
+    let job=await one(w.db,"SELECT j.job_key FROM employment_records e JOIN job_definitions j ON j.id=e.job_id WHERE e.character_id=$1 AND e.status='active'",[npc.id]);
+    if(!job&&w.rng()<.6){
+      const choices=await all(w.db,"SELECT id,job_key,title FROM job_definitions WHERE world_id=$1 AND active AND min_level<=$2 AND career_type NOT IN ('police','dealer') ORDER BY id",[npc.world_id,npc.level]);
+      const next=pick(w,choices);if(next){await w.db.query('INSERT INTO employment_records(character_id,job_id) VALUES($1,$2)',[npc.id,next.id]);job=next;await emit(w,npc,'npc.career', '💼 '+npc.name+' became '+next.title,'public');}
+    }
+    if(job?.job_key==='politician'&&npc.level>=2&&w.rng()<.35){
+      const r=await w.db.query("INSERT INTO city_election_candidates(city_id,round_start,character_id) VALUES($1,date_bin('7 days',now(),TIMESTAMPTZ '2000-01-03 00:00:00+00'),$2) ON CONFLICT DO NOTHING",[npc.city_id,npc.id]);
+      if(r.rowCount)await emit(w,npc,'city.election.campaign','🗳️ '+npc.name+' joined the city election','public');
+    }
+  }
   const team=await one(w.db,`SELECT o.id,o.name,r.role_key AS role FROM organization_members m
     JOIN organizations o ON o.id=m.organization_id JOIN organization_roles r ON r.id=m.role_id
     WHERE m.character_id=$1 AND m.status='active' AND o.status='active' LIMIT 1`,[npc.id]);
@@ -62,7 +78,12 @@ async function advanceResident(w:World, residents:Resident[], activeIds:string[]
     await emit(w,npc,'npc.crew.founded',`🏴 ${npc.name} founded ${name} and is recruiting.`,'public');return;
   }
   if(goal==='recruit'&&team?.role==='leader'){
+    await w.db.query("UPDATE organization_members SET status='removed' WHERE organization_id=$1 AND status='invited' AND joined_at<now()-interval '20 minutes'",[team.id]);
     const count=await one(w.db,`SELECT count(*)::int AS n FROM organization_members WHERE organization_id=$1 AND status IN ('active','invited')`,[team.id]);
+    if(count.n>=2&&w.rng()<.2){
+      const claim=await w.db.query(`INSERT INTO district_territories(district_id,organization_id) SELECT $1,$2 WHERE EXISTS(SELECT 1 FROM organization_members WHERE organization_id=$2 AND status='active' AND character_id<>$3) ON CONFLICT DO NOTHING`,[npc.district_id,team.id,npc.id]);
+      if(claim.rowCount){await emit(w,npc,'npc.crew.territory',`🏴 ${team.name} established a district territory.`,'public');return;}
+    }
     if(count.n>=6)return;
     const candidates=await all(w.db,`SELECT c.*,a.is_npc FROM characters c JOIN player_accounts a ON a.id=c.account_id
       WHERE c.city_id=$1 AND c.district_id=$2 AND c.status='active' AND a.status='active' AND c.id<>$3
@@ -76,11 +97,11 @@ async function advanceResident(w:World, residents:Resident[], activeIds:string[]
     const result=await w.db.query(`INSERT INTO organization_members(organization_id,character_id,role_id,status)
       SELECT $1,$2,id,$3::text FROM organization_roles WHERE organization_id=$1 AND role_key='member' ON CONFLICT DO NOTHING`,[team.id,target.id,joined]);
     if(!result.rowCount)return;
-    if(target.is_npc)await remember(w,npc.id,target.id,'crew');
+    if(target.is_npc){await remember(w,npc.id,target.id,'crew');await remember(w,target.id,npc.id,'crew');}
     if(target.is_npc)await emit(w,npc,'npc.crew.recruited',`🤝 ${target.name} joined ${team.name}.`,'public');
     else {
-      await emit(w,target,'organization.invited',`✉️ ${npc.name} invites you to ${team.name}. ?crew join ${team.name}`);
-      await emit(w,npc,'npc.crew.recruiting',`🏴 ${npc.name} invited ${target.name} to ${team.name}. ?crew join ${team.name}`,'public');
+      await emit(w,target,'organization.invited',`✉️ ${npc.name} invites you to ${team.name}. [[crew]] join ${team.name}`);
+      await emit(w,npc,'npc.crew.recruiting',`🏴 ${npc.name} invited ${target.name} to ${team.name}. [[crew]] join ${team.name}`,'public');
     }
     return;
   }
@@ -113,7 +134,7 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
     const activeIds=activity.map(r=>r.id);
     const eligibleIds=new Set<string>(activity.filter(r=>r.vulnerable).map(r=>r.id));
     await protectBusinesses(w,city.id);
-    const reprisal=await retaliate(w,city.id,[...eligibleIds]);
+    const reprisal=await retaliate(w,city.id,[...eligibleIds])||await crewRetaliation(w,city.id,[...eligibleIds]);
     const crook=reprisal?undefined:pick(w,crooks);
     if(crook && w.rng()<w.config.npcCrimeChance){
       const open=await one(w.db,`SELECT count(*) AS n FROM police_case_suspects s JOIN police_cases k ON k.id=s.case_id
@@ -121,8 +142,9 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
       if(open.n<2){
         // Prefer NPC-on-NPC encounters; only a recently active, unprotected
         // player can be targeted. Movement is within this fictional city.
-        const npcVictims=residents.filter(c=>c.is_npc&&c.id!==crook.id&&c.npc_role!=='criminal'&&c.npc_role!=='kingpin'&&c.npc_role!=='police');
-        const humans=residents.filter(c=>eligibleIds.has(c.id));
+        const allies=new Set((await all(w.db,"SELECT m2.character_id FROM organization_members m JOIN organization_members m2 ON m2.organization_id=m.organization_id AND m2.status='active' WHERE m.character_id=$1 AND m.status='active'",[crook.id])).map(r=>r.character_id));
+        const npcVictims=residents.filter(c=>c.is_npc&&!allies.has(c.id)&&c.id!==crook.id&&c.npc_role!=='criminal'&&c.npc_role!=='kingpin'&&c.npc_role!=='police');
+        const humans=residents.filter(c=>eligibleIds.has(c.id)&&!allies.has(c.id));
         const balances=humans.length&&w.config.npcPlayerTargetChance>0 ? await all(w.db,`SELECT l.character_id,COALESCE(SUM(e.amount_minor),0)::bigint AS cash
           FROM ledger_accounts l LEFT JOIN transaction_entries e ON e.ledger_account_id=l.id
           WHERE l.world_id=$1 AND l.account_kind='wallet' AND l.character_id=ANY($2::uuid[])

@@ -261,3 +261,10 @@ configuration values and adds four default boutique items.
 Each owned deed has an independent item capacity. Migration 026 adds `property_definitions.vault_slots` (3/4/6/8 for starter properties). The world configuration key `propertyVaultSlots` (default 12, bounded to 1–100) is an upper cap on each property. The cap counts stored physical items, not vault cash. Existing over-capacity contents are retained; new loot or deposits overflow to another owned vault or are refused. Without a functioning equipped carrier, carry one weapon and one armour item. With a carrier, carry one reserve of each. Existing excess is preserved.
 
 `bagExposureSeconds` (default 1800) controls the repeat-mug exposure window; it cannot be shorter than the item-theft cooldown.
+
+### 0.18.0 configuration
+Migration 027 adds city display aliases, per-property vehicle ownership, dealership
+stock and territory records. Vehicle prices and level/security requirements are catalog
+data; dealer stock and current prices are in business_inventory. Gym and territory
+settings are in the world config: gymCost, gymCooldownSeconds, gymSkillXp,
+dealerTradeBonusPercent, dealerTerritoryDeals, crewFeudSeconds, vehicleResalePercent.

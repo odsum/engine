@@ -30,6 +30,13 @@ Each room is a city. Port Vale is the starter blueprint; host settings and local
 | Street Market | Downtown | `street-market` | Services / no starter retail stock |
 | Gilded Luxury | Downtown | `gilded` | Steel Watch, Gold Watch, Gold Chain, Signet Ring, Leather Purse, Designer Handbag, Pearl Necklace, Gemstone Earrings, Silk Clutch, Boutique Sunglasses |
 
+| Motor Row | Assigned at room creation | `dealership` | Compact, SUV, luxury sedan, sports car |
+| Iron District Gym | Downtown | `gym` | Conditioning training |
+
+![Motor Row](../../assets/businesses/dealership.webp)
+
+Motor Row's district varies by room but does not move after restart. Check `cars` to find it.
+
 ## Properties
 
 | # | Property | District | Base value | Rent/hour | Level |

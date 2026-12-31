@@ -75,3 +75,11 @@ Up to 3 available gigs per district by default. Offer numbers are generated and 
 ## City leadership
 
 City rankings track character XP and skill champions. Check `$ranks`, `$career`, `$event`, `$election`. Councillors can campaign for mayor; eligible players vote privately each weekly round.
+
+
+## Training and territory
+
+The Iron District Gym improves conditioning. The default session costs 15 credits
+and grants 18 skill XP with a 180-second cooldown. Dealers have a trade bonus
+and crews may establish a local territory through repeated deals. Rivals may trigger
+bounded crew confrontations, subject to victim protections.

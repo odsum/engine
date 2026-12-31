@@ -89,7 +89,7 @@ export async function electionBoard(w:Pick<World,'db'>,city:string,excludedAccou
     WHERE n.city_id=$1 AND n.round_start=${roundSQL}-interval '7 days'
     GROUP BY c.id,c.name ORDER BY votes DESC,lower(c.name),c.id LIMIT 2`,[city]);
   const candidates=await all(w.db,`SELECT c.name FROM city_election_candidates n JOIN characters c ON c.id=n.character_id JOIN player_accounts a ON a.id=c.account_id
-    WHERE n.city_id=$1 AND n.round_start=${roundSQL} AND c.city_id=$1 AND c.status='active' AND a.status='active' AND NOT a.is_npc AND NOT(c.account_id=ANY($2::uuid[]))
+    WHERE n.city_id=$1 AND n.round_start=${roundSQL} AND c.city_id=$1 AND c.status='active' AND a.status='active' AND NOT(c.account_id=ANY($2::uuid[]))
     ORDER BY lower(c.name),c.id LIMIT 50`,[city,excludedAccounts]);
   return {mayor:electedMayor(rows),candidates:candidates.map(c=>c.name)};
 }
@@ -109,7 +109,7 @@ export async function vote(ctx:Ctx,p:Record<string,unknown>){
   if(c.level<2)throw new GameError('LEVEL_TOO_LOW',{required:2});
   const candidate=await one(ctx.db,`SELECT n.character_id,c.name FROM city_election_candidates n JOIN characters c ON c.id=n.character_id
     JOIN player_accounts a ON a.id=c.account_id
-    WHERE n.city_id=$1 AND n.round_start=${roundSQL} AND c.city_id=$1 AND c.status='active' AND a.status='active' AND NOT a.is_npc AND lower(c.name)=lower($2) AND NOT(c.account_id=ANY($3::uuid[]))`,[c.city_id,p.candidate,ctx.excludedAccounts??[]]);
+    WHERE n.city_id=$1 AND n.round_start=${roundSQL} AND c.city_id=$1 AND c.status='active' AND a.status='active' AND lower(c.name)=lower($2) AND NOT(c.account_id=ANY($3::uuid[]))`,[c.city_id,p.candidate,ctx.excludedAccounts??[]]);
   if(!candidate)throw new GameError('CANDIDATE_NOT_FOUND');
   if(candidate.character_id===c.id)throw new GameError('SELF_VOTE');
   const r=await ctx.db.query(`INSERT INTO city_election_votes(city_id,round_start,voter_id,candidate_id) VALUES ($1,${roundSQL},$2,$3) ON CONFLICT DO NOTHING`,[c.city_id,c.id,candidate.character_id]);

@@ -1,3 +1,4 @@
+import {heistCar} from './vehicles.ts';
 import {rememberBusinessRaid} from '../npc-protection.ts';
 // Fictional one-command encounters. No real-world tactics: only virtual
 // stats, randomized outcomes, police cases, and bounded transfers.
@@ -119,7 +120,7 @@ async function shopRaid(ctx:Ctx,b:any){
     // Transfer one real stock unit if it fits. Never mint items or duplicate equipment.
     const candidates=await all(ctx.db,`SELECT i.id,i.name,i.metadata FROM business_inventory bi JOIN items i ON i.id=bi.item_id
       LEFT JOIN inventory_stacks s ON s.character_id=$2 AND s.item_id=i.id
-      WHERE bi.business_id=$1 AND bi.quantity>0 AND bi.unit_price_minor>0 AND (i.metadata @> '{"valuable":true}'::jsonb OR NOT (i.metadata ?| array['slot','substance','growSeed','illegal']))
+      WHERE bi.business_id=$1 AND bi.quantity>0 AND bi.unit_price_minor>0 AND (i.metadata @> '{"valuable":true}'::jsonb OR NOT (i.metadata ?| array['slot','substance','growSeed','illegal','vehicle']))
       AND COALESCE(s.quantity,0)<i.max_stack ORDER BY i.base_value_minor,i.id LIMIT 30`,[b.id,c.id]);
     for(const goods of candidates){
       if(goods.metadata.valuable){
@@ -141,6 +142,8 @@ async function shopRaid(ctx:Ctx,b:any){
 }
 export async function target(ctx:Ctx,p:Params,kind?:'home'|'business'){
   await preflight(ctx);
+  const car=String(p.target).match(/^(.+)\s+car\s+(\d+)$/i);
+  if(!kind&&car)return heistCar(ctx,car[1],Number(car[2]));
   if(kind!=='business'){
     const t=await propertyTarget(ctx,p.target);
     if(t)return homeRaid(ctx,t);

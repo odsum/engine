@@ -101,7 +101,7 @@ export async function complete(ctx: Ctx, p: Params) {
   const gained = e?.item_key === 'halo' && e.boosting ? Math.floor(m.xp_reward * 1.25) : m.xp_reward;
   const xp = await grantXp(ctx, c.id, gained, m.reputation_reward);
   if (m.template.heat) await addHeat(ctx, c, m.template.heat);
-  await emit(ctx, c, 'hustle.mission.completed', `🎉 ${c.name} finished a hustle`, 'public', { code: m.code });
+  await emit(ctx, c, 'hustle.mission.completed', `🎉 ${c.name} been hustlin’`, 'public', { code: m.code });
   const skill=await learn(ctx,(m.template.skill&&await one(ctx.db,'SELECT 1 FROM skill_definitions WHERE world_id=$1 AND skill_key=$2',[ctx.character.world_id,m.template.skill]))?m.template.skill:m.template.heat?'street_trade':'logistics',ctx.config.careerSkillXp);
   if(m.boss_id)await remember(ctx,m.boss_id,c.id,'gig');
   return { code: m.code, reward: m.reward_minor, xp: gained, skill, ...xp };

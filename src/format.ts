@@ -32,7 +32,7 @@ const homeText=(d:any)=>[d.home?`🏠 ${d.home.name} · ${d.home.districtName}${
   ...(d.home?.security?[`🛡️ Alarm: ${d.home.security.alarm?'Installed':'Off · [[home]] alarm ('+d.home.security.alarmCost+' bank)'} · Police: ${d.home.security.patrolActive?Math.ceil(d.home.security.remainingSeconds/60)+' min left':'Off · [[home]] police ('+d.home.security.patrolCost+' bank)'}`]:[]),
   ...(d.home?['🔐 [[vault]] deposit <amount> · [[vault]] withdraw <amount>','💎 [[vault]] store <item> · [[vault]] take <item>',...(d.vaults??[{name:d.home.name,items:d.home.valuables??[]}]).flatMap((v:any)=>[v.name+(v.capacity?' · '+v.used+'/'+v.capacity+' slots':''),...v.items.map((i:any)=>'#'+(i.code??i.key)+' '+i.name+' · '+i.condition+'%')])]:[]),`🎒 Bag: ${d.bag.length} kinds · [[bag]]`,`🛡️ Gear: ${d.gear.items.filter((i:any)=>i.equipped).length} equipped · [[gear]]`,
   ...d.incidents.map((i:any)=>`🚨 ${i.property}: ${i.outcome} · Vault loss ${i.loss}${i.lostItem?' + '+i.lostItem:''}${i.sleeping?' · Sleeping':''}${i.alarm?' · Alarm':''}${i.patrol?' · Police detail':''}`)].join('\n');
-const raidText=(d:any)=>[`🚨 ${d.kind==='home'?'Home raid':'Business raid'} · ${d.target} · ${d.status.toUpperCase()}`,d.defended?'⚔️ Owner resisted':d.kind==='home'?'Owner away / no battle':'Security response',d.sleeping?'🌙 Sleeping-home offence · aggravated sentence':null,d.status==='success'?(d.vaultOpened===false?'🔒 Vault stayed locked · Nothing taken':`💵 Take ${d.total}${d.loot?' · '+d.loot+(d.lootStorage?' → '+(d.lootStorage==='Bag'?'Bag':'Property vault'):''):''}`):null,d.arrested?'🚔 Arrested · [[court]]':'🚔 Police case opened'].filter(Boolean).join('\n');
+const raidText=(d:any)=>[`🚨 ${d.kind==='vehicle'?'Vehicle heist':d.kind==='home'?'Home raid':'Business raid'} · ${d.target} · ${d.status.toUpperCase()}`,d.defended?'⚔️ Owner resisted':d.kind==='home'?'Owner away / no battle':'Security response',d.sleeping?'🌙 Sleeping-home offence · aggravated sentence':null,d.status==='success'?(d.vaultOpened===false?'🔒 Vault stayed locked · Nothing taken':`💵 Take ${d.total}${d.loot?' · '+d.loot+(d.lootStorage?' → '+(d.lootStorage==='Bag'?'Bag':'Property vault'):''):''}`):null,d.arrested?'🚔 Arrested · [[court]]':'🚔 Police case opened'].filter(Boolean).join('\n');
 
 const OK: Record<string, (d: any) => string> = {
   'help.get': () => '🎮 Quick start: [[jobs]] → [[apply]] dj → [[work]].\n[[hustle]] → [[go]] <district> if needed → [[gig]] <id> · [[look]] → [[talk]] <name> · [[news]].\n[[skills]] · [[academy]] · [[properties]] · [[home]] status · [[me]] · [[bank]] · [[help]] full\n🏆 [[ranks]] · [[career]] · [[event]] → [[challenge]]',
@@ -83,6 +83,11 @@ const OK: Record<string, (d: any) => string> = {
   'estate.pay': (d) => `🏠 Loan payment ${d.paid} · Debt remaining ${d.mortgage} · ${d.name}`,
   'estate.collect': (d) => d.total||d.debtPaid?`🏠 Rent collected · +${d.total} to bank${d.debtPaid?' · '+d.debtPaid+' loan repaid':''}`:'🏠 No rent ready yet. Check [[properties]].',
   'estate.sell': (d) => `🏠 Sold ${d.name} · ${d.price>=0?'+':''}${d.price} to bank${d.rent?' · '+d.rent+' rent collected':''}${d.debtPaid?' · '+d.debtPaid+' loan settled':''}${d.vaultReturned?' · Vault returned '+d.vaultReturned:''}`,
+  'vehicle.list': d=>['🚗 Motor Row · '+(d.shop?.name??'Closed'),...d.catalog.map((v:any)=>'#'+v.code+' '+v.name+' · '+v.price+' credits · LV '+v.level), 'Your garage:',...d.owned.map((v:any)=>'#'+v.code+' '+v.name+' · '+v.property),'[[car]] buy <model> · [[car]] sell <garage #>'].join('\n'),
+  'vehicle.buy':d=>'🚗 '+d.name+' parked at home · garage #'+d.code+' · '+d.cost+' credits',
+  'vehicle.sell':d=>'🚗 Sold '+d.name+' · bank +'+d.total,
+  'vehicle.park':d=>'🚗 Car #'+d.code+' moved to your home',
+  'training.gym':d=>'💪 Gym session · '+skillLine(d.skill),
   'estate.home': homeText,
   'estate.select': homeText,
   'estate.security': homeText,
@@ -168,6 +173,7 @@ const ERRORS: Record<string, string> = {
   NO_HEIST: '🤷 No job planned. [[heist]] plan', ALREADY_JOINED: '☑️ You are already in', CREW_FULL: '🚫 The crew is full',
   NOT_IN_CREW: '🏴 You are not in a crew', ALREADY_IN_CREW: '🏴 Already in a crew', NAME_TAKEN: '🏷️ That name is taken',
   NOT_EQUIPMENT: '🗡️ That is not something you can equip', UNKNOWN_UPGRADE: '⚙️ Upgrades: grip, reinforced, lining',
+  GARAGE_NOT_EMPTY:'Move or sell parked cars first', NO_DEALERSHIP:'Visit Motor Row dealership first', ACADEMY_WRONG_DISTRICT:'Visit the Downtown gym',
   ALREADY_UPGRADED: '⚙️ Already upgraded', ALREADY_OWNED: '☑️ You already own one', NO_STATION_HERE: '🏛️ Visit the station downtown',
   WANTED: '🚨 Not while you are wanted', SUBSTANCES_OFF: '🚫 Substances are off in this city', DEALERS_ONLY: '🕶️ Dealers only. [[apply]] dealer',
   PLOT_LIMIT: '🌱 No free grow slots. Check [[grow]]', PLOT_NOT_FOUND: '🔍 Grow plot not found', GROW_NOT_READY: '⏳ Plot is not ready',

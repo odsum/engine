@@ -1,13 +1,13 @@
 // Abstract in-game production. All timing, yield, capacity and prices are virtual game values.
 import { GameError } from '../errors.ts';
-import { one, all, addItem, removeItem, audit, isDealer, type Ctx, type Params } from '../core.ts';
+import { one, all, addItem, removeItem, audit, isOfficer, type Ctx, type Params } from '../core.ts';
 import { findItem, carriedSubstances } from '../gear.ts';
 import { getSkill, learn, growCapacity, growYield } from '../skills.ts';
 import { buy } from './city.ts';
 
 async function dealer(ctx:Ctx){
   if(!ctx.config.substancesEnabled)throw new GameError('SUBSTANCES_OFF');
-  if(!(await isDealer(ctx,ctx.character.id)))throw new GameError('DEALERS_ONLY');
+  if(await isOfficer(ctx,ctx.character.id))throw new GameError('FORBIDDEN');
 }
 async function atGrowShop(ctx:Ctx){
   if(!await one(ctx.db,"SELECT 1 FROM businesses WHERE district_id=$1 AND business_key='backroom' AND status='open'",[ctx.character.district_id]))

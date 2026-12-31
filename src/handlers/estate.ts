@@ -1,4 +1,5 @@
 // Original fictional property market. All funds settle through the world-locked ledger.
+import {hasVehicle,list as garage} from './vehicles.ts';
 import {createHash} from 'node:crypto';
 import { all, one, transfer, balance, bank, wallet, vault, system, emit, type Ctx, type Params } from '../core.ts';
 import {findItem} from '../gear.ts';
@@ -99,6 +100,7 @@ export async function pay(ctx:Ctx,p:Params){
 export async function sell(ctx:Ctx,p:Params){
   const c=ctx.character,{p:def,d}=await getDeed(ctx,p.property_id);
   const owned=await deeds(ctx);
+  if(await one(ctx.db,'SELECT 1 FROM owned_vehicles WHERE deed_id=$1',[d.id]))throw new GameError('GARAGE_NOT_EMPTY');
   if((await vaultItems(ctx,d.id)).length)throw new GameError('VAULT_NOT_EMPTY');
   if(d.is_home&&owned.length===1&&await luxuryCount(ctx,c.id)>1)throw new GameError('VAULT_NOT_EMPTY');
   const rent=await settleDeed(ctx,d),debt=rent.mortgage,price=def.resale;
@@ -128,7 +130,7 @@ export async function homeStatus(ctx:Ctx){
       a.name AS attacker FROM home_incidents i JOIN characters a ON a.id=i.attacker_id WHERE i.owner_id=$1 ORDER BY i.occurred_at DESC LIMIT 5`,[c.id]);
   const bag=(await inventory(ctx)).items,gear=await gearList(ctx),alerts=await personalAlerts(ctx),carry=await carrierCapacity(ctx,c.id);
   const vaults=await Promise.all((await propertyVaults(ctx,c.id)).map(async v=>({code:v.code,name:v.name,district:v.district,here:v.here,home:v.is_home,capacity:vaultLimit(ctx,v.slots),used:v.used,items:await vaultItems(ctx,v.id)})));
-  return {home:current?{id:current.p.id,name:current.p.name,district:current.p.district,districtName:current.p.districtName??current.p.district,
+  return {garage:await garage(ctx),home:current?{id:current.p.id,name:current.p.name,district:current.p.district,districtName:current.p.districtName??current.p.district,
     here:current.p.districtId===c.district_id,capacity:vaultLimit(ctx,current.p.slots),valuables:vaults.find(v=>v.home)?.items??[],vault:await balance(ctx,c.world_id,vault(current.d.id)),mortgage:Number(current.d.mortgage_minor),security:securityStatus(current.d,ctx.config)}:null,bag,gear,incidents,alerts,vaults,carrier:{capacity:carry.capacity,combatCapacity:carry.combatCapacity,used:carry.used,luxuryUsed:await luxuryCount(ctx,c.id)}};
 }
 export async function selectHome(ctx:Ctx,p:Params){
@@ -147,7 +149,7 @@ export async function goHome(ctx:Ctx){
   const {p}=current,c=ctx.character;
   if(p.districtId===c.district_id)return {district:p.districtName,districtSlug:p.district,name:p.name};
   const cd=await one(ctx.db,`SELECT ceil(extract(epoch FROM available_at-now()))::int AS wait FROM cooldowns WHERE character_id=$1 AND action_key='city.travel' AND available_at>now()`,[c.id]);
-  if(cd)throw new GameError('COOLDOWN_ACTIVE',{retryAfterSeconds:cd.wait});
+  if(cd&&!await hasVehicle(ctx,c.id))throw new GameError('COOLDOWN_ACTIVE',{retryAfterSeconds:cd.wait});
   const result=await travel(ctx,{district:p.district});
   await ctx.db.query(`INSERT INTO cooldowns(character_id,action_key,available_at) VALUES ($1,'city.travel',now()+make_interval(secs=>$2::int)) ON CONFLICT(character_id,action_key) DO UPDATE SET available_at=EXCLUDED.available_at`,[c.id,ctx.config.travelCooldownSeconds]);
   return {...result,name:p.name};

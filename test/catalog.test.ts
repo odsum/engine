@@ -27,7 +27,9 @@ test('installer blueprint is complete and matches rule fallbacks',()=>{
   const slots=Number(storageMigration.match(/jsonb_build_object\('propertyVaultSlots',(\d+)\)/)?.[1]);
   const reservesMigration=readFileSync(new URL('../db/026_carrier_reserves.sql',import.meta.url),'utf8');
   const exposure=Number(reservesMigration.match(/jsonb_build_object\('bagExposureSeconds',(\d+)\)/)?.[1]);
-  assert.deepEqual({...data.DEFAULTS,propertyVaultSlots:slots,bagExposureSeconds:exposure,npcTalkCooldownSeconds:300,...added,...npcAdded,policeCaseSeconds:300,policeBankCaseSeconds:900,policeRepeatCaseSeconds:900,policeRepeatWindowSeconds:1800,policeStationDistrict:"downtown"},DEFAULTS);
+  const cityExpansion=readFileSync(new URL('../db/027_city_expansion.sql',import.meta.url),'utf8');
+  const expansionDefaults=Object.fromEntries([...cityExpansion.match(/UPDATE worlds SET config=jsonb_build_object\(([\s\S]*?)\)\|\|config/)![1].matchAll(/'([a-zA-Z0-9]+)',(\d+)/g)].map(m=>[m[1],Number(m[2])]));
+  assert.deepEqual({...data.DEFAULTS,...expansionDefaults,propertyVaultSlots:slots,bagExposureSeconds:exposure,npcTalkCooldownSeconds:300,...added,...npcAdded,policeCaseSeconds:300,policeBankCaseSeconds:900,policeRepeatCaseSeconds:900,policeRepeatWindowSeconds:1800,policeStationDistrict:"downtown"},DEFAULTS);
   assert.equal(new Set(data.ITEMS.map(i=>i.shortcut)).size,data.ITEMS.length);
   assert.equal(new Set(data.DISTRICTS.map(d=>d.shortcut)).size,data.DISTRICTS.length);
   for(const j of data.JOBS)assert.ok(data.SKILLS.some(s=>s.key===j.skill));

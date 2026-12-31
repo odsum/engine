@@ -1,3 +1,4 @@
+import {crewConflict} from '../territory.ts';
 import {expirePoliceCases} from '../police-cases.ts';
 import {mugValuable} from '../valuables.ts';
 import { remember } from '../relationships.ts';
@@ -68,6 +69,7 @@ export async function fight(ctx: Ctx, p: Params) {
   // Gunfire is always noticed.
   await recordCrime(ctx, c, 'fight', won ? 'success' : 'failed', me.firearm ? 23 : 8, me.firearm || ctx.rng() < ctx.config.witnessChance,t.id);
   const memory=t.is_npc?await remember(ctx,t.id,c.id,'fight'):null;
+  await crewConflict(ctx,t.id);
   const xp = await streetReward(ctx,won&&t.is_npc);
   if(!t.is_npc)await emit(ctx,t,'crime.attacked',won?`🥊 ${c.name} attacked you. You lost ${damage} health.`:`🥊 ${c.name} attacked you. You fought them off.`);
   await emit(ctx, c, 'crime.fight', `🥊 ${c.name} attacked ${t.name} and ${won ? 'won' : 'lost'}`, 'public');
@@ -93,6 +95,7 @@ export async function mug(ctx: Ctx, p: Params) {
   await wear(ctx,c.id);await wear(ctx,t.id);
   await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance,t.id,{valuable});
   const memory=t.is_npc?await remember(ctx,t.id,c.id,'mug'):null;
+  await crewConflict(ctx,t.id);
   return { target: t.name, won, loot, valuable, lootStorage, ...(memory?{relationship:memory.relationship}:{}), ...await streetReward(ctx,won&&t.is_npc&&loot>0) };
 }
 

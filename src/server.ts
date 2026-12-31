@@ -122,7 +122,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
   }
 
   const roomCity = async (room: string): Promise<{ city_id: string; name: string } | undefined> =>
-    (await pool.query('SELECT r.city_id, c.name FROM rooms r JOIN cities c ON c.id=r.city_id WHERE r.provider=$1 AND r.room=$2',
+    (await pool.query('SELECT r.city_id, COALESCE(c.display_alias,c.name) AS name FROM rooms r JOIN cities c ON c.id=r.city_id WHERE r.provider=$1 AND r.room=$2',
       [PROVIDER, room])).rows[0];
 
   async function register(room: string, name: string) {
@@ -213,6 +213,13 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
       // Use the same authenticated POST transport as the live relay, while keeping GET compatibility.
       if(req.method==='POST')await body(req);
       return readDashboard(room);
+    }
+    if(action==='city-alias'){
+      if(req.method!=='POST')throw new HttpError(405,'method not allowed');
+      const b=await body(req),name=field(b,'name',48).trim();
+      if(!name||/[\x00-\x1f\x7f]/.test(name))throw new HttpError(400,'invalid city alias');
+      const city=await roomCity(room);if(!city)throw new HttpError(404,'room not registered');
+      await pool.query('UPDATE cities SET display_alias=$2 WHERE id=$1',[city.city_id,name]);return {name};
     }
     if(action==='authenticate'){
       if(req.method!=='POST')throw new HttpError(405,'method not allowed');
@@ -342,7 +349,7 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/v1/health') return { ok: true };
     if (req.method === 'POST' && url.pathname === '/v1/players') return claim(req);
-    const bot = /^\/v1\/rooms\/([^/]+)\/bot\/(start|command|events|stop|dashboard|authenticate)$/.exec(url.pathname);
+    const bot = /^\/v1\/rooms\/([^/]+)\/bot\/(start|command|events|stop|dashboard|authenticate|city-alias)$/.exec(url.pathname);
     if (bot) {
       const room = decodeURIComponent(bot[1]).toLowerCase();
       if (!ROOM.test(room)) throw new HttpError(400, 'bad room');

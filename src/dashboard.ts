@@ -9,7 +9,7 @@ type Options = { worldId:string; cityId:string; provider:string; active:Set<stri
 export async function dashboardSnapshot(pool:pg.Pool, o:Options) {
   return transaction(pool, async db => {
     const city=(await db.query(
-      'SELECT c.name,c.status,w.status AS world_status FROM cities c JOIN worlds w ON w.id=c.world_id WHERE c.id=$1 AND c.world_id=$2',
+      'SELECT COALESCE(c.display_alias,c.name) AS name,c.status,w.status AS world_status FROM cities c JOIN worlds w ON w.id=c.world_id WHERE c.id=$1 AND c.world_id=$2',
       [o.cityId,o.worldId])).rows[0];
     if(!city)throw new Error('city unavailable');
     const people=(await db.query(`SELECT COALESCE(c.session_nick,c.name) AS name,c.npc_role,a.is_npc,c.account_id,d.slug AS district_slug,d.name AS district,

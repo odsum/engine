@@ -232,3 +232,15 @@ Examples use **$**. Replace it with the configured room or extension command pre
 | `$crew` | `$crew info` | Your crew |
 | `$crew donate <amount>` | — | Add to crew funds |
 | `$crew withdraw <amount>` | — | Take crew funds |
+
+
+## City expansion
+
+Use your configured command prefix.
+
+- `cars` / `garage` — find Motor Row, browse vehicles, see your garage.
+- `car buy 60` — purchase while at the dealership; requires an owned home.
+- `car park 1` — move owned vehicle to your active home.
+- `car sell 1` — sell an owned car for the configured resale value.
+- `heist @name car 1` — fictional vehicle encounter; normal crime protections apply.
+- `gym` — train conditioning in Downtown.

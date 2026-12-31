@@ -13,7 +13,7 @@ test('new database content has two distinct high-level kingpins, crews, valid ge
  assert.equal(npcGoal('kingpin',25,0,true,500),'recruit');assert.match(sql,/provision_kingpin_crews/);
 });
 test('public camera feed scopes health and fictional district to allowed city roster',async()=>{
- const player={username:'alice',name:'Alice',level:5,health:64,district:{slug:'market',name:'Little Italy'},status:'active'};
+ const player={username:'alice',name:'Alice',level:5,health:64,healthValue:64,maxHealth:100,district:{slug:'market',name:'Little Italy'},status:'active'};
  const rows=[
    {...player,experience:'600',base_xp:'120',growth_factor:'1'},
    {...player,username:'bob',experience:'400',base_xp:null,growth_factor:null},
@@ -30,13 +30,13 @@ test('public camera feed scopes health and fictional district to allowed city ro
    // The XP expression does not use nested SQL math (which previously
    // contained an unmatched parenthesis and failed at AS).
    assert.doesNotMatch(sql,/power\(|floor\(/);
-   return {rows};
+   return {rows:rows.map(r=>({...r,health_value:64,max_health:100}))};
  }};
  assert.deepEqual(await roomLevels(db as any,'world','city','sc',['alice','bob','carol','dave']),[
-   {...player,xp:100},
-   {...player,username:'bob',xp:36},
-   {...player,username:'carol',xp:100},
-   {...player,username:'dave',xp:0},
+   {...player,xp:100,experience:600,nextLevelAt:600},
+   {...player,username:'bob',xp:36,experience:400,nextLevelAt:1118},
+   {...player,username:'carol',xp:100,experience:100000,nextLevelAt:1118},
+   {...player,username:'dave',xp:0,experience:0,nextLevelAt:1118},
  ]);
  assert.deepEqual(await roomLevels(db as any,'world','city','sc',[]),[]);
  assert.equal(queries,1);

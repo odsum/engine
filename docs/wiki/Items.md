@@ -69,3 +69,17 @@ One equipped item per weapon, armour, accessory and utility slot. Carried gear d
 Equipped gear is shown on your profile; there is no second equipment inventory. Buying or stealing a luxury fills an available carrier slot first, otherwise it goes into a property vault. A first successful mug only exposes equipped weapon or armour; a repeat after the item cooldown within 30 minutes can expose bag items and luxuries. A working equipped carrier automatically promotes a usable reserve when the equipped weapon or armour breaks or is stolen, never after manual unequip. Condition and upgrades are preserved. Extra loot goes to the next owned vault when the relevant bag category is full. If no space is available the item remains with the victim, and cash loot is unchanged. No new duplicate copies of the same equipment type are accepted. See [Property and trade](Property-and-Trade.md).
 
 Rush Energy works at full health; the bonus reserve is consumed by exertion or slowly fades, without subtracting normal health.
+
+
+## Vehicles and new shop items (0.18.0)
+
+| Default code | Vehicle | Price | Level | Security |
+| --- | --- | --- | --- | --- |
+| 60 | Civic Compact | 900 | 2 | 20 |
+| 61 | Irontrail SUV | 1,800 | 3 | 35 |
+| 62 | Regent Executive | 4,200 | 5 | 65 |
+| 63 | Vortex GT | 6,500 | 7 | 85 |
+
+Also added Heritage Revolver (64), Nightfall Compact (65), Roadguard Helmet (66),
+Metro Carrier (67), Pearl Strand (68), Diamond Solitaire (69) and Regent Watch (70).
+Use live catalog codes and prices if a host has customized the database.

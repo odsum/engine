@@ -210,7 +210,7 @@ test('fresh heat is not wiped by a stale decay clock', async () => {
 test('events reach the right audience once', async () => {
   const sent: Delivery[] = [];
   while (await deliverEvents(pool, world, 'test', (d) => { sent.push(d); }));
-  assert.ok(sent.some((d) => d.room && /arrived in town/.test(d.text)));
+  assert.ok(sent.some((d) => d.room && /rolled into town/.test(d.text)));
   assert.ok(sent.filter((d) => d.type === 'crime.mugged').every((d) => !d.room && d.to.join() === 'bob'));
   assert.equal(await deliverEvents(pool, world, 'test', () => { throw new Error('should be empty'); }), 0);
 });

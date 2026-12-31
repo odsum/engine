@@ -1,3 +1,4 @@
+import {hasVehicle} from './handlers/vehicles.ts';
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { transaction, type Db } from './db.ts';
@@ -95,7 +96,7 @@ async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng, 
     throw new GameError(character.status === 'jailed' ? 'IN_JAIL' : 'FORBIDDEN',j?{remainingSeconds:j.remainingSeconds,bailCost:j.bailCost,courtPhase:j.courtPhase,hearingSeconds:j.hearingSeconds}:{});
   }
 
-  if (command.cooldownKey) {
+  if (command.cooldownKey && !(command.name==='city.travel'&&await hasVehicle({db},character.id))) {
     const cd = (await db.query(
       `SELECT ceil(extract(epoch FROM available_at - clock_timestamp()))::int AS wait FROM cooldowns
        WHERE character_id=$1 AND action_key=$2 AND available_at > clock_timestamp()`, [character.id, command.name])).rows[0];
@@ -117,7 +118,7 @@ async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng, 
   if (mutation) await db.query('UPDATE characters SET last_played_at=now() WHERE id=$1',[character.id]);
   const result: Result = { success: true, action: command.name, data };
 
-  if (command.cooldownKey) {
+  if (command.cooldownKey && !(command.name==='city.travel'&&await hasVehicle({db},character.id))) {
     await db.query(
       `INSERT INTO cooldowns(character_id, action_key, available_at)
        VALUES ($1,$2,clock_timestamp() + make_interval(secs => $3))

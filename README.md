@@ -4,7 +4,7 @@ A persistent multiplayer text RPG. The Node.js engine owns the game rules, datab
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.17.40 — Street Gear** (migrations through 026).
+This edition pairs with DAYZVIEW **0.18.0 — City Expansion** (migrations through 027).
 
 ![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
 
@@ -768,3 +768,20 @@ migration 022 have new original artwork shared with DAYZVIEW.
 - Successful mugs can take one eligible carried item, preserving condition and upgrades. Loot fills compatible carried slots first, then home and additional property vaults. If all are full, the item stays with its owner; cash loot is unchanged. Home raids target the selected property in the current district when possible, not every vault. Changing home base never relocates stored items. Open sale reservations are cancelled if the item is stolen.
 - Rush Energy creates a temporary reserve up to 120% of maximum HP, based on current armour-adjusted max HP. Reserve decays over 90 seconds and can be spent in combat and robbery; normal ordinary HP is not reduced by expiration. No stacking active boosts.
 - Backup PostgreSQL and restart the engine; migrations 024–026 run before listening. Test on a disposable database first.
+
+
+### 0.18.0 — City Expansion (migration 027)
+
+Motor Row is a dedicated dealership seeded in a stable, pseudo-random district per room.
+Find it using `cars`, travel to the district, then `car buy 60` (check live item codes). Cars require
+a home, use bank funds and are parked at an owned property. A car removes normal travel cooldowns.
+Use `car park 1` to move it to your active home or `car sell 1` for the configured resale value.
+A fictional vehicle heist uses the existing crime and victim-protection systems, with higher
+security on luxury and sports cars. Cars cannot be placed in ordinary inventory.
+The Downtown Iron District Gym builds conditioning with a capped skill progression.
+New items, crew rivalries, dealer territory, NPC career choices and city display aliases
+extend the existing systems. The alias API is protected by the configured room bot key,
+not by an unverified native chat role claim.
+
+Back up PostgreSQL and restart normally to run migration 027. Test against a disposable
+database before deployment. See [wiki](docs/wiki/Home.md) for mechanics and commands.

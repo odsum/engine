@@ -1,6 +1,7 @@
 // The drug dealer's trade: street prices, selling and the stash.
+import {territorySale} from '../territory.ts';
 import { GameError } from '../errors.ts';
-import { one, all, emit, transfer, wallet, system, addItem, removeItem, grantXp, isDealer, type Ctx, type Params } from '../core.ts';
+import { one, all, emit, transfer, wallet, system, addItem, removeItem, grantXp, isDealer, isOfficer, type Ctx, type Params } from '../core.ts';
 import { findItem, carriedSubstances } from '../gear.ts';
 import { recordCrime } from './crime.ts';
 import { getSkill, learn, tradeBonus } from '../skills.ts';
@@ -18,7 +19,7 @@ export async function prices(ctx: Ctx) {
 export async function deal(ctx: Ctx, p: Params) {
   enabled(ctx);
   const c = ctx.character, quantity = p.quantity ?? 1;
-  if (!(await isDealer(ctx,c.id))) throw new GameError('DEALERS_ONLY');
+  if (await isOfficer(ctx,c.id)) throw new GameError('FORBIDDEN');
   const item = await findItem(ctx, c.world_id, String(p.item).trim().toLowerCase()==='weed'?'greenleaf':p.item);
   const m = await one(ctx.db, `SELECT m.price, m.demand_left, d.security_rating AS security FROM market_prices m
     JOIN districts d ON d.id=m.district_id WHERE m.district_id=$1 AND m.item_id=$2 FOR UPDATE OF m`, [c.district_id, item.id]);
@@ -27,7 +28,8 @@ export async function deal(ctx: Ctx, p: Params) {
   await removeItem(ctx, c.id, item.id, quantity);
   await ctx.db.query('UPDATE market_prices SET demand_left=demand_left-$3 WHERE district_id=$1 AND item_id=$2',
     [c.district_id, item.id, quantity]);
-  const trade=await getSkill(ctx,'street_trade'),bonus=tradeBonus(trade.level);
+  const trade=await getSkill(ctx,'street_trade'),bonus=tradeBonus(trade.level)+(await isDealer(ctx,c.id)?ctx.config.dealerTradeBonusPercent:0);
+  await territorySale(ctx);
   const total = Math.floor(m.price * quantity * (100+bonus)/100);
   await transfer(ctx, c.world_id, 'street.sale', system('street_buyers'), wallet(c.id), total);
   // Tighter security means more heat and a better chance of a police case.

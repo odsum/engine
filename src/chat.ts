@@ -57,8 +57,8 @@ async function join(pool: pg.Pool, worldId: string, m: Message, name: string, ci
     await transfer(w, worldId, 'starting.cash', system('starting_cash'), wallet(c.id), config.startingCash);
     await db.query(`INSERT INTO audit_logs(account_id, character_id, world_id, action) VALUES ($1,$2,$3,'character.created')`, [account, c.id, worldId]);
     await db.query(`INSERT INTO game_events(world_id, city_id, actor_character_id, event_type, visibility, payload)
-      VALUES ($1,$2,$3,'character.created','public',$4)`, [worldId, c.city_id, c.id, { text: `🆕 ${displayed} arrived in town` }]);
-    const city = (await db.query('SELECT name FROM cities WHERE id=$1', [c.city_id])).rows[0].name;
+      VALUES ($1,$2,$3,'character.created','public',$4)`, [worldId, c.city_id, c.id, { text: `🆕 ${displayed} rolled into town` }]);
+    const city = (await db.query('SELECT COALESCE(display_alias,name) AS name FROM cities WHERE id=$1', [c.city_id])).rows[0].name;
     return renderCommandText(`👋 Welcome to ${city}, ${displayed}! You have ${config.startingCash}. Try [[look]], [[hustle]], [[jobs]] or [[help]]`);
   });
 }
