@@ -25,7 +25,7 @@ test('public camera feed scopes health and fictional district to allowed city ro
    queries++;
    assert.deepEqual(args,['world','city','sc',['alice','bob','carol','dave']]);
    assert.match(sql,/c.city_id=\$2/);assert.match(sql,/p.provider_user_id=ANY/);
-   assert.match(sql,/c.health\*100/);assert.match(sql,/c.experience,w.config->>'baseXp' AS base_xp/);
+   assert.match(sql,/effective_health\(c.health,c.max_health/);assert.match(sql,/c.experience,w.config->>'baseXp' AS base_xp/);
    assert.doesNotMatch(sql,/wallet|inventory|bank/);
    // The XP expression does not use nested SQL math (which previously
    // contained an unmatched parenthesis and failed at AS).

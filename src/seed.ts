@@ -28,7 +28,7 @@ export async function seed(pool: pg.Pool, worldSlug = 'main', requestedSlug?: st
     if(created.rowCount){
       for(const i of C.ITEMS)await insert(db,'items',{id:stableId(world,'item',i.key),world_id:world,item_key:i.key,name:i.name,category:'goods',base_value_minor:i.price,metadata:i.meta,max_stack:i.meta.slot?1:999,shortcut:i.shortcut,emoji:i.emoji});
       for(const j of C.JOBS)await insert(db,'job_definitions',{id:stableId(world,'job',j.key),world_id:world,job_key:j.key,title:j.title,career_type:j.type,base_pay_minor:j.pay,min_level:j.level,emoji:j.emoji,config:{skill:j.skill,tasks:j.tasks}});
-      for(const p of C.PROPERTIES)await insert(db,'property_definitions',{world_id:world,property_key:p.key,shortcut:p.id,name:p.name,district_slug:p.district,price_minor:p.price,rent_minor:p.rent,min_level:p.level,vault_difficulty:p.vaultDifficulty??Math.min(80,25+p.level*5)});
+      for(const p of C.PROPERTIES)await insert(db,'property_definitions',{world_id:world,property_key:p.key,shortcut:p.id,name:p.name,district_slug:p.district,price_minor:p.price,rent_minor:p.rent,min_level:p.level,vault_slots:p.vaultSlots??4,vault_difficulty:p.vaultDifficulty??Math.min(80,25+p.level*5)});
       for(const k of C.SKILLS)await insert(db,'skill_definitions',{world_id:world,skill_key:k.key,title:k.title,academy_enabled:k.academy,sort_order:k.order});
     }
     const added=await insert(db,'cities',{id:city,world_id:world,slug:citySlug,name:cityName});

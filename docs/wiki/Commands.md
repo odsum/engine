@@ -133,16 +133,16 @@ Examples use **$**. Replace it with the configured room or extension command pre
 | `$property buy <property_id>` | — | Purchase a local property unit using your bank balance |
 | `$property mortgage <property_id>` | — | Buy property with a down payment and a rent-serviced mortgage |
 | `$property pay <property_id> <amount>` | — | Pay down mortgage from bank |
-| `$home status` | `$vault` | Your home, vault, bag, equipment and recent incidents |
-| `$home [property_id]` | — | Choose an owned home base or open its dashboard |
+| `$home status` | `$vault` | Your home, all property vaults and capacity, bag, equipment and recent incidents |
+| `$home [property_id]` | — | Choose an owned home base without moving existing vault items, or open its dashboard |
 | `$home security` | — | Check home security, alarm and police detail |
 | `$home alarm` | — | Install a permanent alarm at your selected home |
 | `$home police` | `$home patrol` | Hire a temporary NPC police detail for your selected home |
 | `$home go` | — | Travel to your home district |
 | `$vault deposit <amount>` | — | Move wallet cash to the home vault |
 | `$vault withdraw <amount>` | — | Take cash from the home vault |
-| `$vault store <item>` | — | Store an unequipped valuable at home |
-| `$vault take <item>` | — | Retrieve a valuable from home |
+| `$vault store <item>` | — | Store unequipped luxury, weapon or armour at a local owned property; overflow to other vaults |
+| `$vault take <item>` | — | Retrieve stored gear or luxury from its property district if bag space permits |
 | `$property collect` | — | Collect earned rent into your bank |
 | `$property sell <property_id>` | — | Sell your deed and collect pending rent |
 

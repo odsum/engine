@@ -43,7 +43,7 @@ Item shortcuts are stable within a world; check the catalogue after a custom ser
 | 33 | 💍 Signet Ring | `signet-ring` | 125 | accessory; valuable; common |
 | 34 | 👛 Leather Purse | `leather-purse` | 90 | utility; valuable; common |
 | 35 | 👜 Designer Handbag | `designer-handbag` | 520 | utility; valuable; epic |
-| 36 | ⚡ Rush Energy | `rush-energy` | 12 | HP +12; temporary, −5 after 90s |
+| 36 | ⚡ Rush Energy | `rush-energy` | 12 | Temporary reserve up to 120% HP; fades over 90s |
 | 37 | 🍔 Street Burger | `street-burger` | 22 | HP +20 |
 | 38 | 🍎 Orchard Apples | `orchard-apples` | 8 | HP +7 |
 | 39 | 🥪 Chicken Sandwich | `chicken-sandwich` | 15 | HP +14 |
@@ -55,3 +55,17 @@ Item shortcuts are stable within a world; check the catalogue after a custom ser
 ## Equipment
 
 One equipped item per weapon, armour, accessory and utility slot. Carried gear does not give equipped bonuses. Condition affects attack and defence. Repair worn equipment; upgrades are grip (weapon attack), lining (armour defence) and reinforced (reduced wear). Complete Blockguard adds defence; complete Shiftline increases work pay. Luxury valuables can be carried, equipped, stored after unequipping, sold, pawned or stolen through the game. Fashion items are available to all characters.
+
+### Carried gear and storage
+
+| Container | Capacity |
+| --- | --- |
+| Carried weapon slots | 1 equipped or carried; 2 with a working equipped carrier |
+| Carried armour slots | 1 equipped or carried; 2 with a working equipped carrier |
+| Luxury without property | 1, excluding the functioning carrier itself while worn |
+| Spare luxury with property | 1 if a functioning purse, handbag, silk clutch or messenger bag is equipped; otherwise store in a vault |
+| Each owned property vault | 3–8 slots by property; weapons, armour and luxury |
+
+Equipped gear is shown on your profile; there is no second equipment inventory. Buying or stealing a luxury fills an available carrier slot first, otherwise it goes into a property vault. A first successful mug only exposes equipped weapon or armour; a repeat after the item cooldown within 30 minutes can expose bag items and luxuries. A working equipped carrier automatically promotes a usable reserve when the equipped weapon or armour breaks or is stolen, never after manual unequip. Condition and upgrades are preserved. Extra loot goes to the next owned vault when the relevant bag category is full. If no space is available the item remains with the victim, and cash loot is unchanged. No new duplicate copies of the same equipment type are accepted. See [Property and trade](Property-and-Trade.md).
+
+Rush Energy works at full health; the bonus reserve is consumed by exertion or slowly fades, without subtracting normal health.

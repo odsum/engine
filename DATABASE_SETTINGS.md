@@ -19,6 +19,7 @@ UPDATE worlds SET config = config || jsonb_build_object(
   'hospitalSeconds', 100,
   'trainingCost', 30,
   'trainingCooldownSeconds', 180,
+  'propertyVaultSlots', 12,
   'propertyRentCapHours', 6,
   'propertyResalePercent', 75
 ) WHERE slug = 'stumblechat';
@@ -254,3 +255,9 @@ settle through the existing ledger and game catalog.
 eligible confrontation. Case closure does not clear the crime record,
 sentence or financial obligations. Migration 022 preserves existing world
 configuration values and adds four default boutique items.
+
+### Property vault capacity (migration 025)
+
+Each owned deed has an independent item capacity. Migration 026 adds `property_definitions.vault_slots` (3/4/6/8 for starter properties). The world configuration key `propertyVaultSlots` (default 12, bounded to 1–100) is an upper cap on each property. The cap counts stored physical items, not vault cash. Existing over-capacity contents are retained; new loot or deposits overflow to another owned vault or are refused. Without a functioning equipped carrier, carry one weapon and one armour item. With a carrier, carry one reserve of each. Existing excess is preserved.
+
+`bagExposureSeconds` (default 1800) controls the repeat-mug exposure window; it cannot be shorter than the item-theft cooldown.

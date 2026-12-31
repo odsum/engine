@@ -2,7 +2,7 @@
 import {createHash} from 'node:crypto';
 import { all, one, transfer, balance, bank, wallet, vault, system, emit, type Ctx, type Params } from '../core.ts';
 import {findItem} from '../gear.ts';
-import {vaultItems,storeValuable,takeValuable} from '../valuables.ts';
+import {vaultItems,storeValuable,takeValuable,carrierCapacity,settleCarried,propertyVaults,vaultLimit,assetStock,combatCount,combatLimit,luxuryCount} from '../valuables.ts';
 import {securityStatus} from '../home-security.ts';
 import { GameError } from '../errors.ts';
 import { inventory, travel } from './city.ts';
@@ -31,7 +31,7 @@ export function settleRent(gross:number,debt:number){
   return {gross,debtPaid,net:gross-debtPaid,mortgage:debt-debtPaid};
 }
 const definitions=async(ctx:Ctx)=>{
-  const rows=await all(ctx.db,`SELECT p.shortcut AS id,p.property_key AS key,p.name,p.district_slug AS district,p.price_minor AS price,p.rent_minor AS rent,p.min_level AS level,p.active,d.name AS "districtName",d.id AS "districtId",
+  const rows=await all(ctx.db,`SELECT p.shortcut AS id,p.property_key AS key,p.name,p.district_slug AS district,p.price_minor AS price,p.rent_minor AS rent,p.min_level AS level,p.vault_slots AS slots,p.active,d.name AS "districtName",d.id AS "districtId",
     to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD') AS day FROM property_definitions p LEFT JOIN districts d ON d.city_id=$2 AND d.slug=p.district_slug WHERE p.world_id=$1 ORDER BY p.shortcut`,[ctx.character.world_id,ctx.character.city_id]);
   return rows.map(p=>({...p,...marketQuote(p.price,ctx.character.city_id,p.key,p.day,ctx.config.propertyMarketSwingPercent,ctx.config.propertyResalePercent)}));
 };
@@ -53,7 +53,7 @@ export async function list(ctx:Ctx){
     return {id:p.id,key:p.key,name:p.name,district:p.district,districtName:p.districtName??p.district,level:p.level,active:p.active,
       price:p.marketValue,marketValue:p.marketValue,marketChange:p.marketChange,resale:p.resale,owned:!!d,home:!!d?.is_home,
       pending,rent:d?.rent_minor??p.rent,mortgage,down:quote.down,financedDebt:quote.mortgage,equity:p.resale-mortgage,
-      valuables:d?(await vaultItems(ctx,d.id)).length:0,vault:d?await balance(ctx,ctx.character.world_id,vault(d.id)):0,security:d?securityStatus(d,ctx.config):null};
+      valuables:d?(await vaultItems(ctx,d.id)).length:0,vaultCapacity:vaultLimit(ctx,p.slots),vault:d?await balance(ctx,ctx.character.world_id,vault(d.id)):0,security:d?securityStatus(d,ctx.config):null};
   }));
   return {properties,pending:properties.reduce((n,p)=>n+p.pending,0),rentPerHour:properties.filter(p=>p.owned).reduce((n,p)=>n+p.rent,0),cap:ctx.config.propertyRentCapHours};
 }
@@ -68,6 +68,7 @@ async function purchase(ctx:Ctx,p:Params,financed:boolean){
   if(financed)await transfer(ctx,c.world_id,'property.loan',system('property_mortgages'),system('property_sales'),quote.principal);
   const first=!owned.some(d=>d.is_home);
   await ctx.db.query('INSERT INTO property_deeds(character_id,city_id,property_key,purchase_minor,rent_minor,is_home,mortgage_minor) VALUES ($1,$2,$3,$4,$5,$6,$7)',[c.id,c.city_id,d.key,d.marketValue,d.rent,first,mortgage]);
+  if(first)await settleCarried(ctx,c.id);
   await emit(ctx,c,'estate.purchased',`🏠 New deed: ${d.name}${first?' · Home base set':''}`);
   return {id:d.id,name:d.name,cost,rent:d.rent,mortgage,home:first,district:d.district};
 }
@@ -97,7 +98,9 @@ export async function pay(ctx:Ctx,p:Params){
 }
 export async function sell(ctx:Ctx,p:Params){
   const c=ctx.character,{p:def,d}=await getDeed(ctx,p.property_id);
+  const owned=await deeds(ctx);
   if((await vaultItems(ctx,d.id)).length)throw new GameError('VAULT_NOT_EMPTY');
+  if(d.is_home&&owned.length===1&&await luxuryCount(ctx,c.id)>1)throw new GameError('VAULT_NOT_EMPTY');
   const rent=await settleDeed(ctx,d),debt=rent.mortgage,price=def.resale;
   const saved=await balance(ctx,c.world_id,vault(d.id));
   await transfer(ctx,c.world_id,'property.vault.close',vault(d.id),bank(c.id),saved);
@@ -123,19 +126,20 @@ export async function homeStatus(ctx:Ctx){
   const current=await pickHome(ctx),c=ctx.character;
   const incidents=await all(ctx.db,`SELECT i.property_name AS property,i.sleeping,i.defended,i.alarm,i.patrol,i.outcome,i.lost_minor AS loss,i.lost_item_name AS "lostItem",i.vault_opened AS "vaultOpened",i.occurred_at AS "at",
       a.name AS attacker FROM home_incidents i JOIN characters a ON a.id=i.attacker_id WHERE i.owner_id=$1 ORDER BY i.occurred_at DESC LIMIT 5`,[c.id]);
-  const bag=(await inventory(ctx)).items,gear=await gearList(ctx),alerts=await personalAlerts(ctx);
+  const bag=(await inventory(ctx)).items,gear=await gearList(ctx),alerts=await personalAlerts(ctx),carry=await carrierCapacity(ctx,c.id);
+  const vaults=await Promise.all((await propertyVaults(ctx,c.id)).map(async v=>({code:v.code,name:v.name,district:v.district,here:v.here,home:v.is_home,capacity:vaultLimit(ctx,v.slots),used:v.used,items:await vaultItems(ctx,v.id)})));
   return {home:current?{id:current.p.id,name:current.p.name,district:current.p.district,districtName:current.p.districtName??current.p.district,
-    here:current.p.districtId===c.district_id,valuables:await vaultItems(ctx,current.d.id),vault:await balance(ctx,c.world_id,vault(current.d.id)),mortgage:Number(current.d.mortgage_minor),security:securityStatus(current.d,ctx.config)}:null,bag,gear,incidents,alerts};
+    here:current.p.districtId===c.district_id,capacity:vaultLimit(ctx,current.p.slots),valuables:vaults.find(v=>v.home)?.items??[],vault:await balance(ctx,c.world_id,vault(current.d.id)),mortgage:Number(current.d.mortgage_minor),security:securityStatus(current.d,ctx.config)}:null,bag,gear,incidents,alerts,vaults,carrier:{capacity:carry.capacity,combatCapacity:carry.combatCapacity,used:carry.used,luxuryUsed:await luxuryCount(ctx,c.id)}};
 }
 export async function selectHome(ctx:Ctx,p:Params){
   if(p.property_id===undefined)return homeStatus(ctx);
   const {d}=await getDeed(ctx,p.property_id),c=ctx.character;
-  // Prevent risk-free hiding by switching the active home with valuables inside.
-  const old=await pickHome(ctx);
-  if(old&&old.d.id!==d.id&&(await vaultItems(ctx,old.d.id)).length)throw new GameError('VAULT_NOT_EMPTY');
+  // The home flag changes only the base. Each property's items and cash
+  // remain physically assigned to that deed, including when switching home.
   // One base per city. Cash vault balances remain with their deeds.
   await ctx.db.query('UPDATE property_deeds SET is_home=false WHERE character_id=$1 AND city_id=$2 AND is_home AND id<>$3',[c.id,c.city_id,d.id]);
   await ctx.db.query('UPDATE property_deeds SET is_home=true WHERE id=$1',[d.id]);
+  await settleCarried(ctx,c.id);
   return homeStatus(ctx);
 }
 export async function goHome(ctx:Ctx){
@@ -160,11 +164,26 @@ export const vaultDeposit=(ctx:Ctx,p:Params)=>vaultMove(ctx,p,true);
 export const vaultWithdraw=(ctx:Ctx,p:Params)=>vaultMove(ctx,p,false);
 async function vaultItemMove(ctx:Ctx,p:Params,store:boolean){
  const h=await pickHome(ctx);if(!h)throw new GameError('NO_HOME');
- if(h.p.districtId!==ctx.character.district_id)throw new GameError('HOME_NOT_HERE');
- const item=await findItem(ctx,ctx.character.world_id,p.item);
- if(store)await storeValuable(ctx,ctx.character.id,h.d.id,item);
- else await takeValuable(ctx,ctx.character.id,h.d.id,item.id);
- return {item:item.name,key:item.item_key,name:h.p.name};
+ const c=ctx.character,item=await findItem(ctx,c.world_id,p.item);
+ if(store){
+   // Use the current district's owned property as the entry point. If full,
+   // the game's storage service routes the unit to the next available deed.
+   const local=(await propertyVaults(ctx,c.id)).find(v=>v.here);
+   if(!local)throw new GameError('HOME_NOT_HERE');
+   const v=await storeValuable(ctx,c.id,local.id,item);
+   return {item:item.name,key:item.item_key,name:v.name};
+ }
+ const s=await assetStock(ctx,c.id,item.id);
+ if(!s?.deed_id)throw new GameError('VAULT_ITEM_NOT_FOUND');
+ const v=(await propertyVaults(ctx,c.id)).find(v=>v.id===s.deed_id);
+ if(!v)throw new GameError('VAULT_ITEM_NOT_FOUND');
+ if(!v.here)throw new GameError('HOME_NOT_HERE',{district:v.district});
+ if(item.metadata.valuable){
+   const carry=await carrierCapacity(ctx,c.id);
+   if(carry.used>=carry.capacity)throw new GameError('CARRIER_FULL');
+ }else if(await combatCount(ctx,c.id,item.metadata.slot)>=await combatLimit(ctx,c.id))throw new GameError('COMBAT_BAG_FULL',{slot:item.metadata.slot});
+ await takeValuable(ctx,c.id,v.id,item.id);
+ return {item:item.name,key:item.item_key,name:v.name};
 }
 export const vaultStore=(ctx:Ctx,p:Params)=>vaultItemMove(ctx,p,true);
 export const vaultTake=(ctx:Ctx,p:Params)=>vaultItemMove(ctx,p,false);

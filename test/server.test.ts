@@ -246,3 +246,18 @@ test('player panel snapshot is private, read-only and camera levels are city sco
   const updated=(await call('/v1/rooms/panel-city/events?after=0&levelUser=panelpeer',a)).body.players;
   assert.deepEqual(updated.find((p:any)=>p.username==='paneltester'),{username:'paneltester',name:'Panel Tester',level:1,health:61,xp:50,district:{slug:'downtown',name:'Downtown'},status:'active'});
 });
+
+test('live player panel command endpoint exposes temporary reserve and fresh vault equipment',async()=>{
+ const token=await claim('reservepanel');
+ await enter('reserve-city',token);await say('reserve-city',token,'?join Reserve Panel');
+ await say('reserve-city',token,'?go downtown');
+ const url='/v1/rooms/reserve-city/panel-state';
+ const energy=await say('reserve-city',token,'?buy rush-energy');
+ assert.match(energy,/Bought.*Rush Energy/);
+ const used=await say('reserve-city',token,'?use rush-energy');
+ assert.match(used,/Used.*Rush Energy/);
+ const state=(await call(url,token)).body;
+ assert.ok(state.profile.health>state.profile.maxHealth);
+ assert.equal(state.profile.bonusHealth,20);
+ assert.ok(!state.availability.inventory.some((i:any)=>i.key==='rush-energy'));
+});

@@ -5,6 +5,7 @@ import { parse, commandSuggestions, type Input, type Parsed } from './commands.t
 import { DEFAULTS, type Config } from './config.ts';
 import { jailStatus,releaseDue } from './sentencing.ts';
 import { hospitalStatus,dischargeDue } from './hospital.ts';
+import { settleEffects } from './gear.ts';
 import { GameError } from './errors.ts';
 import type { Rng } from './core.ts';
 
@@ -55,6 +56,11 @@ async function run(db: Db, req: Request, { command, params }: Parsed, rng: Rng, 
     }
   }
 
+  // A fight must not use stale energy for either attacker or defender.
+  if(mutation){
+    const current=(await db.query('SELECT config FROM worlds WHERE id=$1',[req.worldId])).rows[0];
+    if(current)await settleEffects({db,config:{...DEFAULTS,...current.config},rng,requestId:req.requestId??''},req.worldId);
+  }
   const character = (await db.query(
     `SELECT c.*, COALESCE(c.session_nick,c.name) AS name, w.config AS world_config FROM characters c JOIN worlds w ON w.id=c.world_id
      WHERE c.account_id=$1 AND c.world_id=$2 AND c.status <> 'deleted' AND w.status='active'`,

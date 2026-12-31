@@ -1,6 +1,7 @@
 import {renderCommandText} from '../command-text.ts';
 import {all,one,emit,isOfficer,findPlayer,transfer,wallet,bank,addItem,removeItem,type Ctx,type Params} from '../core.ts';
 import {findItem,licensed} from '../gear.ts';
+import {assetStock,removeAsset,receiveValuable,requireCombatSpace} from '../valuables.ts';
 import {GameError} from '../errors.ts';
 
 async function marketHere(ctx:Ctx) {
@@ -9,7 +10,7 @@ async function marketHere(ctx:Ctx) {
 }
 async function stock(ctx:Ctx,key:string,listing=true) {
   const item=await findItem(ctx,ctx.character.world_id,key);
-  const s=await one(ctx.db,'SELECT * FROM inventory_stacks WHERE character_id=$1 AND item_id=$2',[ctx.character.id,item.id]);
+  const s=await assetStock(ctx,ctx.character.id,item.id);
   if(!s||s.quantity<1)throw new GameError('INSUFFICIENT_ITEMS');
   // Licensed/contraband goods remain under existing shop and dealer rules.
   if(item.metadata.illegal||item.metadata.substance||item.metadata.growSeed)throw new GameError('NOT_SELLABLE');
@@ -21,7 +22,9 @@ async function stock(ctx:Ctx,key:string,listing=true) {
 async function receive(ctx:Ctx,recipient:any,item:any,s:any) {
   if(item.metadata.licence&&(!await licensed(ctx,recipient.id)||await isOfficer(ctx,recipient.id)))throw new GameError('NOT_SELLABLE');
   if(recipient.level<(item.metadata.level??1))throw new GameError('LEVEL_TOO_LOW');
-  if(item.metadata.slot&&await one(ctx.db,'SELECT 1 FROM inventory_stacks WHERE character_id=$1 AND item_id=$2',[recipient.id,item.id]))throw new GameError('ALREADY_OWNED');
+  if(item.metadata.valuable)return receiveValuable(ctx,recipient.id,item,s);
+  await requireCombatSpace(ctx,recipient.id,item);
+  if(item.metadata.slot&&await assetStock(ctx,recipient.id,item.id))throw new GameError('ALREADY_OWNED');
   await addItem(ctx,recipient.id,item.id,1);
   if(item.metadata.slot)await ctx.db.query('UPDATE inventory_stacks SET condition_percent=$3,metadata=$4 WHERE character_id=$1 AND item_id=$2',[recipient.id,item.id,s.condition_percent,s.metadata]);
 }
@@ -39,7 +42,7 @@ export async function bankTransfer(ctx:Ctx,p:Params) {
 }
 export async function giftItem(ctx:Ctx,p:Params) {
   const t=await findPlayer(ctx,p.target),{item,s}=await stock(ctx,p.item,false);
-  await removeItem(ctx,ctx.character.id,item.id,1);
+  await removeAsset(ctx,ctx.character.id,item.id,s,1);
   await receive(ctx,t,item,s);
   await emit(ctx,t,'trade.received',`🎁 ${ctx.character.name} gave you ${item.name}`);
   return {target:t.name,item:item.name};
@@ -59,7 +62,7 @@ export async function pawn(ctx:Ctx,p:Params){
  const worth=Number(item.base_value_minor)*s.condition_percent/100;
  const each=Math.floor(worth*.4);if(each<1)throw new GameError('NOT_SELLABLE');
  const price=Math.max(each+1,Math.floor(worth*.65));
- await removeItem(ctx,c.id,item.id,quantity);
+ await removeAsset(ctx,c.id,item.id,s,quantity);
  await transfer(ctx,c.world_id,'pawn.purchase',{kind:'business',key:b.id},wallet(c.id),each*quantity);
  await ctx.db.query(`INSERT INTO pawn_stock(city_id,pawn_business_id,item_id,code,quantity,price_minor,condition_percent,item_metadata)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[c.city_id,b.id,item.id,code,quantity,price,s.condition_percent,s.metadata]);
@@ -71,8 +74,7 @@ export async function list(ctx:Ctx,p:Params={}) {
   const playerListings=await all(ctx.db,`SELECT o.code,i.name,i.item_key AS key,o.price_minor AS price,o.quantity,o.condition_percent AS condition,
     o.item_metadata->>'upgrade' AS upgrade, COALESCE(s.session_nick,s.name) AS seller,o.seller_id=$2 AS mine
     FROM player_trade_offers o JOIN characters s ON s.id=o.seller_id JOIN items i ON i.id=o.item_id
-    JOIN inventory_stacks inv ON inv.character_id=o.seller_id AND inv.item_id=o.item_id
-    WHERE o.city_id=$1 AND o.status='open' AND s.status<>'deleted' AND inv.quantity>=o.quantity
+    WHERE o.city_id=$1 AND o.status='open' AND s.status<>'deleted' AND (EXISTS(SELECT 1 FROM inventory_stacks inv WHERE inv.character_id=o.seller_id AND inv.item_id=o.item_id AND inv.quantity>=o.quantity) OR (o.quantity=1 AND EXISTS(SELECT 1 FROM home_vault_items v JOIN property_deeds d ON d.id=v.deed_id WHERE d.character_id=o.seller_id AND v.item_id=o.item_id)))
     ORDER BY o.created_at DESC LIMIT 100`,[c.city_id,c.id]);
   const pawnListings=await all(ctx.db,`SELECT p.code,i.name,i.item_key AS key,p.price_minor AS price,p.quantity,p.condition_percent AS condition,p.item_metadata->>'upgrade' AS upgrade,'Diamond Pawn' AS seller,false AS mine,true AS pawn
  FROM pawn_stock p JOIN items i ON i.id=p.item_id WHERE p.city_id=$1 AND p.quantity>0 ORDER BY p.created_at DESC,p.id`,[c.city_id]);
@@ -104,10 +106,9 @@ export async function quickBuy(ctx:Ctx,p:Params) {
   const c=ctx.character;
   const item=await findItem(ctx,ctx.character.world_id,p.item);
   const playerOffers=await all(ctx.db,`SELECT o.code,o.price_minor AS price FROM player_trade_offers o
-    JOIN inventory_stacks s ON s.character_id=o.seller_id AND s.item_id=o.item_id
     JOIN characters c ON c.id=o.seller_id
     WHERE o.city_id=$1 AND o.item_id=$2 AND o.status='open' AND o.seller_id<>$3 AND c.status<>'deleted'
-    AND s.quantity>=o.quantity AND o.price_minor<=$4 ORDER BY o.price_minor,o.code`,
+    AND (EXISTS(SELECT 1 FROM inventory_stacks s WHERE s.character_id=o.seller_id AND s.item_id=o.item_id AND s.quantity>=o.quantity) OR (o.quantity=1 AND EXISTS(SELECT 1 FROM home_vault_items v JOIN property_deeds d ON d.id=v.deed_id WHERE d.character_id=o.seller_id AND v.item_id=o.item_id))) AND o.price_minor<=$4 ORDER BY o.price_minor,o.code`,
     [ctx.character.city_id,item.id,ctx.character.id,p.max_price??1000000000]);
   const pawnOffers=await all(ctx.db,'SELECT code,price_minor AS price FROM pawn_stock WHERE city_id=$1 AND item_id=$2 AND quantity>0 AND price_minor<=$3',[c.city_id,item.id,p.max_price??1000000000]);
  const offers=[...playerOffers,...pawnOffers].sort((a,b)=>a.price-b.price||a.code-b.code);
@@ -124,23 +125,23 @@ export async function buy(ctx:Ctx,p:Params) {
   const lot=await one(ctx.db,'SELECT * FROM pawn_stock WHERE city_id=$1 AND code=$2 AND quantity>0 FOR UPDATE',[c.city_id,p.offer_id]);
   if(!lot)throw new GameError('LISTING_NOT_FOUND');
   const item=await one(ctx.db,'SELECT * FROM items WHERE id=$1',[lot.item_id]);
-  await receive(ctx,c,item,{condition_percent:lot.condition_percent,metadata:lot.item_metadata});
+  const destination=await receive(ctx,c,item,{condition_percent:lot.condition_percent,metadata:lot.item_metadata});
   await transfer(ctx,c.world_id,'pawn.resale',wallet(c.id),{kind:'business',key:lot.pawn_business_id},lot.price_minor);
   await ctx.db.query('UPDATE pawn_stock SET quantity=quantity-1 WHERE id=$1',[lot.id]);
-  return {code:lot.code,item:item.name,price:lot.price_minor,seller:'Diamond Pawn',condition:lot.condition_percent,pawn:true};
+  return {code:lot.code,item:item.name,price:lot.price_minor,seller:'Diamond Pawn',condition:lot.condition_percent,pawn:true,stored:!!destination};
  }
  if(o.seller_status==='deleted')throw new GameError('LISTING_NOT_FOUND');
   if(o.seller_id===c.id)throw new GameError('INVALID_ARGUMENT');
-  const s=await one(ctx.db,'SELECT * FROM inventory_stacks WHERE character_id=$1 AND item_id=$2',[o.seller_id,o.item_id]);
+  const s=await assetStock(ctx,o.seller_id,o.item_id);
   if(!s||s.quantity<o.quantity||s.condition_percent!==o.condition_percent||JSON.stringify(s.metadata)!==JSON.stringify(o.item_metadata))throw new GameError('LISTING_NOT_FOUND');
   const item=await one(ctx.db,'SELECT * FROM items WHERE id=$1',[o.item_id]);
   // Release reservation in the same locked transaction. Any failure rolls back the sale and debit.
   if(o.quantity>1)await ctx.db.query('UPDATE player_trade_offers SET quantity=quantity-1 WHERE id=$1',[o.id]);
   else await ctx.db.query("UPDATE player_trade_offers SET status='accepted',buyer_id=$2 WHERE id=$1",[o.id,c.id]);
-  await removeItem(ctx,o.seller_id,item.id,1);
-  await receive(ctx,c,item,s);
+  await removeAsset(ctx,o.seller_id,item.id,s,1);
+  const destination=await receive(ctx,c,item,s);
   await transfer(ctx,c.world_id,'market.purchase',wallet(c.id),wallet(o.seller_id),o.price_minor);
   await ctx.db.query('INSERT INTO market_purchases(offer_id,buyer_id,price_minor) VALUES($1,$2,$3)',[o.id,c.id,o.price_minor]);
   await emit(ctx,{...c,city_id:o.seller_city,id:o.seller_id},'trade.received',`💰 ${c.name} bought your ${item.name} for ${o.price_minor}`);
-  return {code:o.code,item:item.name,price:o.price_minor,seller:o.seller,condition:s.condition_percent};
+  return {code:o.code,item:item.name,price:o.price_minor,seller:o.seller,condition:s.condition_percent,stored:!!destination};
 }

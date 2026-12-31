@@ -2,6 +2,7 @@ import { relationship } from '../relationships.ts';
 import { jailStatus } from '../sentencing.ts';
 import { hospitalStatus } from '../hospital.ts';
 // Profile, travel, shops, bank.
+import { receiveValuable,requireValuableSpace,assetStock,removeAsset,requireCombatSpace } from '../valuables.ts';
 import { requiredXp } from '../config.ts';
 import { GameError } from '../errors.ts';
 import { findItem, effect, carriedSubstances, settleEffects } from '../gear.ts';
@@ -13,9 +14,11 @@ export async function profile(ctx: Ctx) {
     WHERE e.character_id=$1 AND e.status='active'`, [c.id]);
   const crew = await one(ctx.db, `SELECT o.name FROM organization_members m JOIN organizations o ON o.id=m.organization_id
     WHERE m.character_id=$1 AND m.status='active'`, [c.id]);
+  const hp=await one(ctx.db,`SELECT effective_health(c.health,c.max_health,e.energy_peak,e.energy_started_at,e.ends_at) AS health
+    FROM characters c LEFT JOIN active_effects e ON e.character_id=c.id WHERE c.id=$1`,[c.id]);
   return {
     name: c.name, level: c.level, experience: c.experience, nextLevelAt: requiredXp(c.level, ctx.config),
-    reputation: c.reputation, health: c.health, maxHealth:c.max_health, status: c.status, wanted: await stars(ctx, c.id),
+    reputation: c.reputation, health: hp.health, maxHealth:c.max_health, bonusHealth:Math.max(0,hp.health-c.max_health), status: c.status, wanted: await stars(ctx, c.id),
     job: job?.title ?? null, crew: crew?.name ?? null,
     ...(c.status==='jailed'?{jail:await jailStatus(ctx,c.id)}:{}),
     ...(c.status==='hospitalized'?{hospital:await hospitalStatus(ctx,c.id)}:{}),
@@ -81,12 +84,15 @@ async function offer(ctx: Ctx, key: string) {
 
 export async function buy(ctx: Ctx, p: Params) {
   const c = ctx.character, quantity = p.quantity ?? 1, o = await offer(ctx, p.item);
-  const { metadata: m } = await findItem(ctx, c.world_id, o.name);
+  const item = await findItem(ctx, c.world_id, o.name),m=item.metadata;
+  const destination=m.valuable?await requireValuableSpace(ctx,c.id,item.id):null;
+  if(m.valuable&&quantity!==1)throw new GameError('ALREADY_OWNED');
+  await requireCombatSpace(ctx,c.id,item);
   if ((m.substance || m.growSeed) && !ctx.config.substancesEnabled) throw new GameError('SUBSTANCES_OFF');
   if ((m.illegal || m.licence) && (await isOfficer(ctx, c.id))) throw new GameError('OFFICERS_CANNOT');
   if(m.growSeed&&!(await isDealer(ctx,c.id)))throw new GameError('DEALERS_ONLY');
   if (c.level < (m.level ?? 1)) throw new GameError('LEVEL_TOO_LOW', { required: m.level });
-  if (m.slot && quantity + ((await one(ctx.db, 'SELECT quantity FROM inventory_stacks WHERE character_id=$1 AND item_id=$2', [c.id, o.item_id]))?.quantity ?? 0) > 1)
+  if (m.slot && quantity + ((await assetStock(ctx,c.id,o.item_id))?.quantity ?? 0) > 1)
     throw new GameError('ALREADY_OWNED');
   if (m.substance && (await carriedSubstances(ctx, c.id)) + quantity > ctx.config.carryLimit) throw new GameError('INVENTORY_FULL');
   if (o.stock < quantity) throw new GameError('OUT_OF_STOCK', { stock: o.stock });
@@ -94,8 +100,9 @@ export async function buy(ctx: Ctx, p: Params) {
   await transfer(ctx, c.world_id, 'shop.buy', wallet(c.id), { kind: 'business', key: o.business_id }, cost);
   await ctx.db.query('UPDATE business_inventory SET quantity=quantity-$3 WHERE business_id=$1 AND item_id=$2',
     [o.business_id, o.item_id, quantity]);
-  await addItem(ctx, c.id, o.item_id, quantity);
-  return { item: o.name, key: o.key, shopKey: o.shopKey, quantity, cost };
+  if(m.valuable)await receiveValuable(ctx,c.id,item,{condition_percent:100,metadata:{}});
+  else await addItem(ctx, c.id, o.item_id, quantity);
+  return { item: o.name, key: o.key, shopKey: o.shopKey, quantity, cost, stored:!!destination };
 }
 
 export async function sell(ctx: Ctx, p: Params) {
@@ -104,9 +111,10 @@ export async function sell(ctx: Ctx, p: Params) {
   if (item.metadata.illegal) throw new GameError('NOT_SELLABLE');
   if(await one(ctx.db,'SELECT 1 FROM equipment_slots WHERE character_id=$1 AND item_id=$2',[c.id,item.id]))throw new GameError('UNEQUIP_FIRST');
   // Worn equipment is worth less.
-  const condition = (await one(ctx.db, 'SELECT condition_percent AS n FROM inventory_stacks WHERE character_id=$1 AND item_id=$2', [c.id, o.item_id]))?.n ?? 100;
+  const source=await assetStock(ctx,c.id,o.item_id);if(!source)throw new GameError('INSUFFICIENT_ITEMS');
+  const condition=source.condition_percent;
   const paid = Math.floor((o.price / 2) * (condition / 100)) * quantity;
-  await removeItem(ctx, c.id, o.item_id, quantity);
+  await removeAsset(ctx,c.id,o.item_id,source,quantity);
   await ctx.db.query('UPDATE business_inventory SET quantity=quantity+$3 WHERE business_id=$1 AND item_id=$2',
     [o.business_id, o.item_id, quantity]);
   await transfer(ctx, c.world_id, 'shop.sell', { kind: 'business', key: o.business_id }, wallet(c.id), paid);
@@ -120,15 +128,16 @@ export async function use(ctx: Ctx, p: Params) {
     if((await effect(ctx,c.id))?.blocked)throw new GameError('EFFECT_ACTIVE');
     const seconds=Math.max(1,Math.min(3600,Math.floor(Number(i.metadata.boostSeconds)||90)));
     const health=await one(ctx.db,'SELECT health,max_health FROM characters WHERE id=$1',[c.id]);
-    const gained=Math.max(0,Math.min(health.max_health-health.health,Math.floor(Number(i.metadata.heal)||0)));
+    const peak=Math.max(1,Math.floor(health.max_health*.2));
+    // Energy restores some missing health, then grants a reserve up to 120%.
+    const gained=Math.max(0,Math.min(health.max_health+peak-health.health,peak));
     if(!gained)throw new GameError('ALREADY_HEALTHY');
-    const crash=Math.max(0,Math.min(gained,Math.floor(Number(i.metadata.crash)||0)));
     await removeItem(ctx,c.id,i.id,1);
-    const result=await one(ctx.db,'UPDATE characters SET health=LEAST(max_health,health+$2) WHERE id=$1 RETURNING health',[c.id,gained]);
-    await ctx.db.query(`INSERT INTO active_effects(character_id,item_key,ends_at,blocked_until,drawback_applied,health_crash)
-    VALUES($1,$2,clock_timestamp()+make_interval(secs=>$3::int),clock_timestamp()+make_interval(secs=>$3::int),false,$4)
-    ON CONFLICT(character_id) DO UPDATE SET item_key=EXCLUDED.item_key,ends_at=EXCLUDED.ends_at,blocked_until=EXCLUDED.blocked_until,drawback_applied=false,health_crash=EXCLUDED.health_crash`,[c.id,i.item_key,seconds,crash]);
-    return {item:i.name,key:i.item_key,health:result.health,energy:{gained,seconds,crash}};
+    const result=await one(ctx.db,'UPDATE characters SET health=health+$2 WHERE id=$1 RETURNING health',[c.id,gained]);
+    await ctx.db.query(`INSERT INTO active_effects(character_id,item_key,ends_at,blocked_until,drawback_applied,health_crash,energy_started_at,energy_peak)
+    VALUES($1,$2,statement_timestamp()+make_interval(secs=>$3::int),statement_timestamp()+make_interval(secs=>$3::int),false,0,statement_timestamp(),$4)
+    ON CONFLICT(character_id) DO UPDATE SET item_key=EXCLUDED.item_key,ends_at=EXCLUDED.ends_at,blocked_until=EXCLUDED.blocked_until,drawback_applied=false,health_crash=0,energy_started_at=EXCLUDED.energy_started_at,energy_peak=EXCLUDED.energy_peak`,[c.id,i.item_key,seconds,Math.max(1,result.health-health.max_health)]);
+    return {item:i.name,key:i.item_key,health:result.health,energy:{gained,seconds,bonus:Math.max(0,result.health-health.max_health),crash:0}};
   }
   if (i.metadata.substance) {
     if (!ctx.config.substancesEnabled) throw new GameError('SUBSTANCES_OFF');
@@ -142,13 +151,13 @@ export async function use(ctx: Ctx, p: Params) {
       `INSERT INTO active_effects(character_id, item_key, ends_at, blocked_until)
        VALUES ($1,$2, clock_timestamp()+make_interval(secs => $3), clock_timestamp()+make_interval(secs => $4))
        ON CONFLICT (character_id) DO UPDATE SET item_key=EXCLUDED.item_key, ends_at=EXCLUDED.ends_at,
-         blocked_until=EXCLUDED.blocked_until, drawback_applied=false,health_crash=0`, [c.id, i.item_key, boost, boost + after]);
+         blocked_until=EXCLUDED.blocked_until, drawback_applied=false,health_crash=0,energy_started_at=NULL,energy_peak=0`, [c.id, i.item_key, boost, boost + after]);
   } else {
     if (!i.metadata.heal) throw new GameError('NOT_USABLE');
     await removeItem(ctx, c.id, i.id, 1);
   }
   const heal = i.item_key === 'bluecaps' ? 25 : (i.metadata.heal ?? 0);
-  const r = await one(ctx.db, 'UPDATE characters SET health=LEAST(max_health, health+$2) WHERE id=$1 RETURNING health', [c.id, heal]);
+  const r = await one(ctx.db, 'UPDATE characters SET health=GREATEST(health,LEAST(max_health, health+$2)) WHERE id=$1 RETURNING health', [c.id, heal]);
   return { item: i.name, key: i.item_key, health: r.health };
 }
 

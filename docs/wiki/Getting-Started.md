@@ -19,3 +19,5 @@ All examples use a configurable prefix of **$**; use the prefix shown by your ro
 - **Operator host:** a neutral host account bridges eligible room commands and the engine; it does not simultaneously play as a normal player.
 
 Use $me to review your stats, $inventory to see what you carry, and $bank for wallet and account balances. Explore [careers and gigs](Careers-and-Gigs.md), [property](Property-and-Trade.md) and the [command directory](Commands.md).
+
+**Storage:** carry one weapon and one armour item, or one reserve of each with a working equipped carrier. Buy a home to unlock a 3–8-slot vault depending on the property. See [Items](Items.md) and [Property and trade](Property-and-Trade.md) for the carrier and overflow rules.

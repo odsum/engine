@@ -1,3 +1,4 @@
+import {assetStock,storeValuable,takeValuable,settleCarried,combatCount,combatLimit} from '../valuables.ts';
 import { GameError } from '../errors.ts';
 import { one, all, audit, emit, stars, transfer, wallet, system, type Ctx, type Params } from '../core.ts';
 import { UPGRADES, findItem, licensed, gear as stats } from '../gear.ts';
@@ -22,26 +23,40 @@ export async function list(ctx: Ctx) {
 }
 
 export async function equip(ctx: Ctx, p: Params) {
-  const { item,stack } = await owned(ctx, p.item);
+  const item=await findItem(ctx,ctx.character.world_id,p.item),owner=ctx.character.id;
+  const slot=item.metadata.slot;
+  if(!slot)throw new GameError('NOT_EQUIPMENT');
+  const old=await one(ctx.db,`SELECT i.* FROM equipment_slots q JOIN items i ON i.id=q.item_id WHERE q.character_id=$1 AND q.slot=$2 AND q.item_id<>$3`,[owner,slot,item.id]);
+  const source=await assetStock(ctx,owner,item.id);
+  if(!source)throw new GameError('INSUFFICIENT_ITEMS');
+  const combat=['weapon','armour'].includes(slot);
+  const replaceCombat=!!(combat&&source.deed_id&&await combatCount(ctx,owner,slot)>=await combatLimit(ctx,owner));
+  if(replaceCombat&&!old)throw new GameError('COMBAT_BAG_FULL',{slot});
+  if(source.deed_id)await takeValuable(ctx,owner,source.deed_id,item.id);
+  const {stack}=await owned(ctx,p.item);
   if(stack.condition_percent<=0)throw new GameError('GEAR_BROKEN');
-  if (ctx.character.level < (item.metadata.level ?? 1)) throw new GameError('LEVEL_TOO_LOW', { required: item.metadata.level });
+  if(ctx.character.level<(item.metadata.level??1))throw new GameError('LEVEL_TOO_LOW',{required:item.metadata.level});
   await ctx.db.query(`INSERT INTO equipment_slots VALUES ($1,$2,$3) ON CONFLICT (character_id, slot) DO UPDATE SET item_id=EXCLUDED.item_id`,
-    [ctx.character.id, item.metadata.slot, item.id]);
+    [owner,slot,item.id]);
+  if(replaceCombat)await storeValuable(ctx,owner,source.deed_id,old);
+  await settleCarried(ctx,owner,true);
+  const stored=!!(old&&(await assetStock(ctx,owner,old.id))?.deed_id);
   if(item.metadata.valuable){
     const allowed=await ctx.db.query(`INSERT INTO cooldowns(character_id,action_key,available_at)
       VALUES($1,'news.luxury',now()+interval '1 hour') ON CONFLICT(character_id,action_key)
       DO UPDATE SET available_at=EXCLUDED.available_at WHERE cooldowns.available_at<=now() RETURNING action_key`,[ctx.character.id]);
     if(allowed.rowCount)await emit(ctx,ctx.character,'city.luxury.sighting',`💎 Word on the street: ${ctx.character.name} was spotted wearing ${item.name}.`,'public');
   }
-  return { item: item.name };
+  return { item: item.name,swapped:old?.name,stored };
 }
 
 export async function unequip(ctx: Ctx, p: Params) {
   const arg=String(p.slot).toLowerCase().replace(/^#/,'');
   const r=await one(ctx.db,`DELETE FROM equipment_slots q USING items i WHERE q.character_id=$1 AND q.item_id=i.id
-    AND (q.slot=CASE WHEN $2='armor' THEN 'armour' ELSE $2 END OR i.item_key=$2 OR lower(i.name)=$2 OR i.shortcut::text=$2) RETURNING q.slot,i.name AS item`,[ctx.character.id,arg]);
+    AND (q.slot=CASE WHEN $2='armor' THEN 'armour' ELSE $2 END OR i.item_key=$2 OR lower(i.name)=$2 OR i.shortcut::text=$2) RETURNING q.slot,i.name AS item,i.id,i.metadata`,[ctx.character.id,arg]);
   if(!r)throw new GameError('NOT_EQUIPMENT');
-  return r;
+  await settleCarried(ctx,ctx.character.id,true);
+  return {slot:r.slot,item:r.item,stored:!!((await assetStock(ctx,ctx.character.id,r.id))?.deed_id)};
 }
 
 export async function repair(ctx: Ctx, p: Params) {

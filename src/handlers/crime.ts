@@ -8,7 +8,7 @@ import { renderCommandText } from '../command-text.ts';
 import { GameError } from '../errors.ts';
 import { one, all, emit, audit, between, addHeat, stars, balance, transfer, addItem, grantXp, findHere, isOfficer, npcPocket,
   system, wallet, type Ctx, type World, type Params, type Character } from '../core.ts';
-import { gear, wear, confiscate, settleEffects } from '../gear.ts';
+import { gear, wear, confiscate, settleEffects,spendEnergy } from '../gear.ts';
 import { learn } from '../skills.ts';
 
 async function civilian(ctx: Ctx) {
@@ -60,6 +60,7 @@ export async function fight(ctx: Ctx, p: Params) {
   const damage = Math.max(5, between(ctx.rng, 15, 30) + Math.floor(hit.attack / 2) - Math.floor(taken.defence / 2));
   const injured=won?t:c;
   const hp=await one(ctx.db,'UPDATE characters SET health=GREATEST(health-$2,1) WHERE id=$1 RETURNING health', [injured.id, damage]);
+  await spendEnergy(ctx,won?c.id:t.id);
   const reason=injuryReason(hp.health,hit.firearm,ctx.config.hospitalKnockoutHealth);
   const hospital=reason?await admit(ctx,injured,reason):null;
   await wear(ctx, c.id);
@@ -79,19 +80,20 @@ export async function mug(ctx: Ctx, p: Params) {
   const me = await gear(ctx, c.id), them=await gear(ctx,t.id);
   const chance=Math.max(.05,Math.min(.95,ctx.config.mugChance+(me.attack-them.defence)*.015+(c.level-t.level)*.005));
   const won = ctx.rng() < chance;
-  let loot = 0, valuable:string|undefined;
+  let loot = 0, valuable:string|undefined,lootStorage:string|undefined;
   if (won) {
     // Only actual carried assets can be taken; no bank or vault access.
     const cash = t.is_npc ? await npcPocket(ctx,t) : await balance(ctx, c.world_id, wallet(t.id));
     loot = Math.min(cash, between(ctx.rng, 20, 80));
     await transfer(ctx, c.world_id, 'crime.mug', wallet(t.id), wallet(c.id), loot);
-    valuable=await mugValuable(ctx,t.id,c.id);
+    const receipt=await mugValuable(ctx,t.id,c.id);valuable=receipt?.name;lootStorage=receipt?.storage;
   }
   if(!t.is_npc)await emit(ctx,t,'crime.mugged',won?`😠 ${c.name} mugged you for ${loot}${valuable?' and '+valuable:''}. Bank and home vault untouched.`:`🚨 ${c.name} tried to rob you. You got away.`);
+  await spendEnergy(ctx,c.id);await spendEnergy(ctx,t.id);
   await wear(ctx,c.id);await wear(ctx,t.id);
   await recordCrime(ctx, c, 'theft', won ? 'success' : 'failed', (won ? 14 : 8) + (me.firearm ? 15 : 0), me.firearm || ctx.rng() < ctx.config.witnessChance,t.id,{valuable});
   const memory=t.is_npc?await remember(ctx,t.id,c.id,'mug'):null;
-  return { target: t.name, won, loot, valuable, ...(memory?{relationship:memory.relationship}:{}), ...await streetReward(ctx,won&&t.is_npc&&loot>0) };
+  return { target: t.name, won, loot, valuable, lootStorage, ...(memory?{relationship:memory.relationship}:{}), ...await streetReward(ctx,won&&t.is_npc&&loot>0) };
 }
 
 export async function steal(ctx: Ctx) {
@@ -323,6 +325,7 @@ export async function heistGo(ctx: Ctx) {
       [r.id, m.id, (100 / crew.length).toFixed(2), paid]);
     await ctx.db.query(`INSERT INTO cooldowns(character_id, action_key, available_at) VALUES ($1,'heist',now()+make_interval(secs => $2))
       ON CONFLICT (character_id, action_key) DO UPDATE SET available_at=EXCLUDED.available_at`, [m.id, ctx.config.heistCooldownSeconds]);
+    await spendEnergy(ctx,m.id);
     await wear(ctx, m.id);
     // A job that goes wrong gets people hurt; armour softens it.
     if (status === 'failed' || status === 'arrested') {

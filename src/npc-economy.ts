@@ -1,3 +1,4 @@
+import {freeVault,carrierCapacity} from './valuables.ts';
 // Autonomous economic decisions use the same catalogue, stock, ledger, property,
 // vault and equipment handlers as players. One resident per city cycle.
 import {all,one,balance,transfer,wallet,bank,system,npcPocket,grantXp,emit,type Character,type World,type Ctx} from './core.ts';
@@ -10,14 +11,13 @@ export function npcCapital(role:string|undefined,c:Config){
   return Math.max(0,Math.floor(role==='kingpin'?c.npcKingpinCapital:role==='boss'?c.npcBossCapital:role==='police'?c.npcPoliceCapital:0));
 }
 export const availableBudget=(cash:number,savings:number,reserve:number)=>Math.max(0,cash+savings-reserve);
-export function npcPurchase(offers:any[],held:any[],hasHome:boolean,level:number,budget:number){
+export function npcPurchase(offers:any[],held:any[],hasHome:boolean,level:number,budget:number,combatCapacity=1){
   const eligible=offers.filter(o=>Number(o.price)<=budget&&Number(o.price)>0&&Number(o.metadata.level??1)<=level&&!o.metadata.illegal&&!o.metadata.licence);
-  const protection=eligible.filter(o=>o.metadata.slot==='armour'||o.metadata.slot==='weapon').filter(o=>!held.some(h=>h.slot===o.metadata.slot&&h.equipped&&h.condition_percent>0));
+  const protection=eligible.filter(o=>o.metadata.slot==='armour'||o.metadata.slot==='weapon').filter(o=>!held.some(h=>h.slot===o.metadata.slot&&h.equipped&&h.condition_percent>0)&&held.filter(h=>h.slot===o.metadata.slot).length<combatCapacity);
   if(protection.length)return protection.sort((a,b)=>(Number(b.metadata.defence??0)+Number(b.metadata.attack??0))-(Number(a.metadata.defence??0)+Number(a.metadata.attack??0))||a.price-b.price)[0];
   if(level<2)return null;
-  // A new luxury can replace an equipped one once a vault exists. Without a
-  // home, don't accumulate an endless collection of exposed valuables.
-  return eligible.filter(o=>o.metadata.valuable&&(hasHome||!held.some(h=>h.slot===o.metadata.slot)))
+  // NPCs prioritize equipment and buying a home before luxury.
+  return eligible.filter(o=>o.metadata.valuable&&hasHome)
     .sort((a,b)=>Number(b.price)-Number(a.price))[0]??null;
 }
 export async function advanceNpcEconomy(w:World,cityId:string,npcs:Character[]){
@@ -64,7 +64,7 @@ export async function advanceNpcEconomy(w:World,cityId:string,npcs:Character[]){
   // Put spare, unlisted luxury items into the real home vault first.
   if(home){
     const spare=held.find(h=>h.metadata.valuable&&!h.equipped&&!h.listed);
-    if(spare){
+    if(spare&&(await carrierCapacity(w,n.id)).capacity===0&&await freeVault(w,n.id,spare.id)){
       const deed=await one(w.db,`SELECT d.id,di.id AS district_id FROM property_deeds d JOIN property_definitions p ON p.property_key=d.property_key AND p.world_id=$2
         JOIN districts di ON di.city_id=d.city_id AND di.slug=p.district_slug WHERE d.character_id=$1 AND d.is_home AND d.city_id=$3
         AND NOT EXISTS(SELECT 1 FROM home_vault_items v WHERE v.deed_id=d.id AND v.item_id=$4)`,[n.id,n.world_id,n.city_id,spare.id]);
@@ -86,10 +86,15 @@ export async function advanceNpcEconomy(w:World,cityId:string,npcs:Character[]){
     AND NOT EXISTS(SELECT 1 FROM home_vault_items v JOIN property_deeds d ON d.id=v.deed_id WHERE d.character_id=$3 AND v.item_id=i.id)
     ORDER BY i.id,bi.unit_price_minor,b.id`,[n.city_id,n.world_id,n.id]);
   const spendableWallet=Math.max(0,carried-crewReserve);
-  const offer=npcPurchase(offers,held,!!home,n.level,spendableWallet+Math.max(0,funds-reserve));
+  const carry=await carrierCapacity(w,n.id);
+  const eligibleOffers=[];
+  for(const o of offers){
+    if(!o.metadata.valuable||carry.used<carry.capacity||await freeVault(w,n.id,o.id))eligibleOffers.push(o);
+  }
+  const offer=npcPurchase(eligibleOffers,held,!!home,n.level,spendableWallet+Math.max(0,funds-reserve),carry.combatCapacity);
   // Retain enough bank balance for the next investment; wealthy residents can
   // collect several categories of valuables but not monopolize the shop.
-  const luxuryCount=held.filter(h=>h.metadata.valuable).length+(home?.valuables??0);
+  const luxuryCount=held.filter(h=>h.metadata.valuable).length+owned.reduce((n,p)=>n+(p.valuables??0),0);
   if(offer&&(!offer.metadata.valuable||luxuryCount<4)){
     const cost=Number(offer.price);
     await transfer(w,n.world_id,'npc.shopping.withdraw',bank(n.id),wallet(n.id),Math.max(0,cost-spendableWallet));

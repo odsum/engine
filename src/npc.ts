@@ -1,7 +1,7 @@
 import {protectBusinesses,retaliate} from './npc-protection.ts';
 import {advanceNpcEconomy} from './npc-economy.ts';
 import {mugValuable} from './valuables.ts';
-import {gear as equippedGear} from './gear.ts';
+import {gear as equippedGear,spendEnergy} from './gear.ts';
 // Server-only city encounters. The tick already holds the world transaction lock.
 import { all, one, between, balance, transfer, npcPocket, wallet, emit, grantXp, system, type Character, type World } from './core.ts';
 import { affinityWeight, remember } from './relationships.ts';
@@ -148,7 +148,8 @@ export async function simulateCity(w:World,worldId:string,scope:NpcScope={}) {
             loss=npcLoot(await balance(w,worldId,wallet(victim.id)),w.config.npcLossCap,w.config.npcLossPercent);
           }
           if(loss)await transfer(w,worldId,'npc.robbery',wallet(victim.id),wallet(crook.id),loss);
-          const valuable=success?await mugValuable(w,victim.id,crook.id):undefined;
+          await spendEnergy(w,crook.id);await spendEnergy(w,victim.id);
+          const valuable=success?(await mugValuable(w,victim.id,crook.id))?.name:undefined;
           const won=loss>0||!!valuable;
           // The victim remembers the attack, without making the attacker's own aggression self-reinforcing.
           if(victim.is_npc)await remember(w,victim.id,crook.id,'robbery');

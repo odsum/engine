@@ -14,7 +14,7 @@ New Secret Society presents a persistent multiplayer city RPG in which a living 
 | [Characters](Characters.md) | NPCs, bosses, crews, cops and relationships |
 | [Items and gear](Items.md) | Complete starter catalogue, shortcuts and effects |
 | [Careers and gigs](Careers-and-Gigs.md) | Jobs, skill progression, contacts and elections |
-| [Property and trade](Property-and-Trade.md) | Money, bank, market, housing, mortgages, vaults |
+| [Property and trade](Property-and-Trade.md) | Money, bank, market, housing, mortgages, multi-property vaults and bag capacity |
 | [Law and consequences](Law-and-Consequences.md) | Wanted status, cases, patrols, hospital, bail |
 | [Command reference](Commands.md) | Every registered engine command and aliases |
 | [Hosting and contributing](Hosting-and-Contributing.md) | Server, bot, client, database and updating this wiki |

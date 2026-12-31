@@ -4,7 +4,7 @@ A persistent multiplayer text RPG. The Node.js engine owns the game rules, datab
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.17.37 — Personal alerts** (migrations through 023).
+This edition pairs with DAYZVIEW **0.17.40 — Street Gear** (migrations through 026).
 
 ![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
 
@@ -760,3 +760,11 @@ generate explicit private victim events. Public news remains separate.
 Migration 023 adds a non-destructive index for the dashboard; restart the
 engine normally to apply it. Four existing Gilded catalogue items from
 migration 022 have new original artwork shared with DAYZVIEW.
+
+### 0.17.40 — Street Gear (migrations 024–026)
+
+- One carried bag: one weapon and one armour item (one reserve of each with a functioning worn carrier), counting equipped items; players without a home may carry one luxury item, excluding a worn, functioning carrier itself. Equipped gear provides its normal bonuses.
+- Homeowners use a functioning equipped purse, handbag, clutch or Shiftline Messenger Bag to carry one spare luxury; acquisitions and swaps fill that slot first, then the property vaults. Each deed has its own 3–8-slot capacity (migration 026; world setting propertyVaultSlots caps each property). Vaults also accept spare weapons and armour, while carried limits follow the equipped carrier. Equip directly from any owned vault. Existing over-capacity and duplicate items are preserved rather than deleted. Equipped combat gear is exposed first during a mug; repeat successful muggings after cooldown can expose reserves or luxury.
+- Successful mugs can take one eligible carried item, preserving condition and upgrades. Loot fills compatible carried slots first, then home and additional property vaults. If all are full, the item stays with its owner; cash loot is unchanged. Home raids target the selected property in the current district when possible, not every vault. Changing home base never relocates stored items. Open sale reservations are cancelled if the item is stolen.
+- Rush Energy creates a temporary reserve up to 120% of maximum HP, based on current armour-adjusted max HP. Reserve decays over 90 seconds and can be spent in combat and robbery; normal ordinary HP is not reduced by expiration. No stacking active boosts.
+- Backup PostgreSQL and restart the engine; migrations 024–026 run before listening. Test on a disposable database first.

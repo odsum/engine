@@ -248,7 +248,8 @@ test('weapons and armour: buy, equip, upgrade, fight, wear, repair', async () =>
   await ok('dan', '?fight slick eddie', /You beat/, win);
   await ok('dan', '?weapons', /Switchblade · 95% · grip/);
   await ok('dan', '?repair knife', /Repaired 🔪 Switchblade for 2/);
-  await ok('dan', '?buy shotgun', /Bought/);
+  await at('Dan', 'industrial');await ok('dan','?buy shiftline-bag',/Bought/);await ok('dan','?equip shiftline-bag',/Equipped/);
+  await at('Dan', 'docks');await ok('dan', '?buy shotgun', /Bought/);
   await ok('dan', '?pawn shotgun', /will not buy/);
   await at('Dan', 'downtown');
   await ok('dan', '?licence', /Not while you are wanted|Licence issued/);

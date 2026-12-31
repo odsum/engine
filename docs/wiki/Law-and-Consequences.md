@@ -17,3 +17,7 @@ Fights may cause virtual injury or hospitalization. The standard recovery interv
 ## Security
 
 District security affects robbery and business raid odds. Downtown is high security, Little Italy moderate, and the Docks and Foundry lower. Home security is distinct: alarms and hired police details reduce raid success and increase the chance of an arrest. Bosses and kingpins may establish persistent business protection. A hostile raid records a feud, and crew retaliation is limited by active-player grace, encounter cooldowns, the same-district rule and a cap on attempts. The boss may confront a repeat raider directly when the crew's attempts have run their course.
+
+## Loot and storage
+
+Street robberies can take cash and one eligible equipped combat item on the first successful mug. A subsequent successful mug within the exposure window (30 minutes by default, after the item cooldown) can take a carried reserve or luxury, never funds in the victim’s bank or items in their vaults. The robber’s available bag slots are filled first, then owned property vaults. When storage is full, gear remains with the victim. A property raid can affect only the targeted property’s vault, and each property has separate storage and security. See [Property and trade](Property-and-Trade.md) for capacities and travel rules.
