@@ -13,7 +13,7 @@ import { migrate } from './migrate.ts';
 import { seed, stableId } from './seed.ts';
 import { tick } from './tick.ts';
 import { handleMessage,sessionNick,syncNickname } from './chat.ts';
-import { feed, botFeed } from './events.ts';
+import { feed, botFeed, cityNews } from './events.ts';
 import { transaction } from './db.ts';
 import { lockWorld } from './engine.ts';
 import { COMMANDS, parse, commandSuggestions, usage } from './commands.ts';
@@ -374,9 +374,11 @@ export function createApp(pool: pg.Pool, providedBotKeys: Record<string, string>
     }
     if (req.method === 'GET' && action === 'events') {
       const city = await here(user, room);
-      await syncNickname(pool,worldId,PROVIDER,user,url.searchParams.get('nickname'));
+      const headlines=url.searchParams.get('cityNews')==='1';
+      if(!headlines)await syncNickname(pool,worldId,PROVIDER,user,url.searchParams.get('nickname'));
       const after = Number(url.searchParams.get('after') ?? 0);
       if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, 'bad cursor');
+      if(headlines)return cityNews(pool,worldId,city.city_id,after);
       return {...await feed(pool, worldId, city.city_id, PROVIDER, user, after),players:await levels(room,city.city_id,url.searchParams.getAll('levelUser'))};
     }
     if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');

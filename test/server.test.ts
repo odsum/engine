@@ -169,17 +169,23 @@ test('browser panel end-to-end: live district, roster, local gigs, work, bank, j
     await target.evaluate((button:any)=>{button.click();button.click();});
     await page.waitForFunction((first:string)=>!document.querySelector('.mission-grid [data-cmd="'+first+'"]')&&document.querySelector('#reply')?.textContent?.toLowerCase().includes('gig'),first,{timeout:8000}).catch(async (e:Error)=>{throw new Error(e.message+'; reply='+await page.locator('#reply').innerText()+'; commands='+commands.join(','));});
     assert.equal(commands.filter(c=>c==='?'+first).length,1);
+    const reveal=async(selector:string)=>page.locator(selector).first().evaluate((node:any)=>{for(let p=node.parentElement;p;p=p.parentElement)if(p.tagName==="DETAILS"&&!p.open)p.querySelector("summary").click();});
+    await reveal('[data-cmd="apply courier"]');
     await page.locator('[data-cmd="apply courier"]').click();
     await page.waitForFunction(()=>document.querySelector('#reply')?.textContent?.includes('You are now'));
-    await page.locator('[data-cmd="work"]').click();
+    await reveal('main [data-cmd="work"]');
+    await page.locator('main [data-cmd="work"]').click();
     await page.waitForFunction(()=>document.querySelector('#reply')?.textContent?.includes('Shift done'));
     await page.locator('[data-tab="Market"]').click();
+    await reveal('[data-cmd="shop"]');
     await page.locator('[data-cmd="shop"]').click();
     await page.waitForFunction(()=>document.querySelector('main')?.textContent?.includes('Last server inventory snapshot'));
     const destination=(await page.locator('#where').textContent())==='Little Italy'?{slug:'downtown',name:'Downtown'}:{slug:'market',name:'Little Italy'};
+    await page.locator('.travel-toggle').click();
     await page.locator('#map [data-cmd="go '+destination.slug+'"]').click();
     await page.waitForFunction((name:string)=>document.querySelector('#where')?.textContent===name&&document.querySelector('main')?.textContent?.includes('Last server inventory snapshot'),destination.name);
-    await page.locator('[data-tab="You"]').click();
+    await page.locator('nav [data-tab="You"]').click();
+    await reveal('[data-cmd="deposit 50"]');
     await page.locator('[data-cmd="deposit 50"]').click();
     await page.waitForFunction(()=>document.querySelector('#player-summary .bank')?.textContent?.includes('$50'));
     // Real persisted jail state, and real release on the next player query.
@@ -192,8 +198,8 @@ test('browser panel end-to-end: live district, roster, local gigs, work, bank, j
     assert.match(await page.locator('.jail-hud').innerText(),/Bail \$300/);
     for(const width of [280,360,520]){
       await page.setViewportSize({width,height:900});
-      for(const name of ['Streets','Jobs','Power','Market','People','You','Wire']){
-        await page.locator('[data-tab="'+name+'"]').click();
+      for(const name of ['Streets','Jobs','Power','Market','People','You','Home','Alerts','News']){
+        await page.locator('nav [data-tab="'+name+'"]').click();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,width+' '+name);
         assert.ok(await page.locator('nav').isVisible());
       }
@@ -240,11 +246,11 @@ test('player panel snapshot is private, read-only and camera levels are city sco
   assert.ok(!result.body.people.some((p:any)=>'wallet' in p||'health' in p||'affinity' in p));
   await call('/v1/rooms/panel-city/leave',b,{});
   const levels=(await call('/v1/rooms/panel-city/events?after=0&levelUser=panelpeer&levelUser=panelother',a)).body.players;
-  assert.deepEqual(levels,[{username:'panelpeer',name:'Panel Peer',level:1,health:100,xp:0,district:{slug:'market',name:'Little Italy'},status:'active'},{username:'paneltester',name:'Panel Tester',level:1,health:100,xp:0,district:{slug:'market',name:'Little Italy'},status:'active'}]);
+  assert.deepEqual(levels,[{username:'panelpeer',name:'Panel Peer',level:1,health:100,xp:0,experience:0,nextLevelAt:100,healthValue:100,maxHealth:100,district:{slug:'market',name:'Little Italy'},status:'active'},{username:'paneltester',name:'Panel Tester',level:1,health:100,xp:0,experience:0,nextLevelAt:100,healthValue:100,maxHealth:100,district:{slug:'market',name:'Little Italy'},status:'active'}]);
   await say('panel-city',a,'?go downtown');
   await pool.query('UPDATE characters SET health=61,experience=50 WHERE session_nick=$1',['Panel Tester']);
   const updated=(await call('/v1/rooms/panel-city/events?after=0&levelUser=panelpeer',a)).body.players;
-  assert.deepEqual(updated.find((p:any)=>p.username==='paneltester'),{username:'paneltester',name:'Panel Tester',level:1,health:61,xp:50,district:{slug:'downtown',name:'Downtown'},status:'active'});
+  assert.deepEqual(updated.find((p:any)=>p.username==='paneltester'),{username:'paneltester',name:'Panel Tester',level:1,health:61,xp:50,experience:50,nextLevelAt:100,healthValue:61,maxHealth:100,district:{slug:'downtown',name:'Downtown'},status:'active'});
 });
 
 test('live player panel command endpoint exposes temporary reserve and fresh vault equipment',async()=>{

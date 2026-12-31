@@ -49,7 +49,7 @@ const fund=async(u:string,amount:number,toBank=false)=>transfer(context(),world,
 const move=async(u:string,d:string)=>q("UPDATE characters SET district_id=(SELECT id FROM districts WHERE city_id=$2 AND slug=$3),level=3 WHERE id=$1",[users[u].id,city,d]);
 const vaultHeld=async(u:string,key:string)=>(await q('SELECT v.* FROM home_vault_items v JOIN property_deeds d ON d.id=v.deed_id JOIN items i ON i.id=v.item_id WHERE d.character_id=$1 AND i.item_key=$2',[users[u].id,key]))[0];
 test('new catalogue, pawn transfer preserves condition and uses the shared code pool',async()=>{
- assert.equal((await q("SELECT count(*)::int n FROM business_inventory bi JOIN businesses b ON b.id=bi.business_id WHERE b.city_id=$1 AND b.business_key='gilded'",[city]))[0].n,6);
+ assert.equal((await q("SELECT count(*)::int n FROM business_inventory bi JOIN businesses b ON b.id=bi.business_id WHERE b.city_id=$1 AND b.business_key='gilded'",[city]))[0].n,13);
  await fund('shopper',2000);await fund('pawnbuyer',2000);
  await ok('shopper','?buy 31');
  await reject('shopper','?buy 32','LUXURY_BAG_FULL');

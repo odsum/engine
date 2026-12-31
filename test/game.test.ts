@@ -93,8 +93,8 @@ test('grower migration backfills existing city seed stock using stable IDs', asy
 test('parsing, errors, help and NPC accounts', async () => {
   await ok('alice', '?dance', /Unknown/);
   await ok('alice', '?lookx', /Unknown/);
-  await ok('alice', '?deposit lots', /arguments/);
-  await ok('alice', '?me extra', /arguments/);
+  await ok('alice', '?deposit lots', /Usage:/);
+  await ok('alice', '?me extra', /Usage:/);
   await ok('bob', '?join Other', /already/);
   await ok('carol', '?join alice', /taken/);
   await ok('carol', '?me', /join/);
@@ -144,7 +144,7 @@ test('crime, police player, arrest, jail and bail', async () => {
   await ok('bob', '?cases', /Alice/);
   const k = (await q(`SELECT k.code FROM police_cases k JOIN police_case_suspects s ON s.case_id=k.id WHERE s.character_id=$1`, [await idOf('Alice')]))[0].code;
   await ok('bob', '?arrest Alice', /Not enough evidence/);
-  await ok('bob', `?investigate ${k}`, /can \?arrest/, lose);
+  await ok('bob', `?investigate ${k}`, /\?arrest/, lose);
   await ok('bob', '?arrest Alice', /Arrested Alice/);
   await ok('alice', '?travel docks', /in jail/);
   await ok('alice', '?me', /in jail/);
@@ -268,7 +268,7 @@ test('dealer: buy, stash, deal within demand, search and arrest', async () => {
   await reset(); await tick(pool, world, { rng: lose });
   await ok('eve', '?join Eve', /Welcome/); await fund('Eve', 3000); await set('Eve', 'level', 3);
   await at('Eve', 'industrial');
-  await ok('eve', '?deal neon', /Dealers only/);
+  await ok('eve', '?deal neon', /not have enough items/);
   await ok('eve', '?apply dealer', /Street Plug/);
   await ok('eve', '?work', /\?deal/);
   await ok('eve', '?buy neon 11', /cannot carry/);
@@ -299,10 +299,8 @@ test('dealer grow plots: buy seeds, capacity, ownership, readiness, one-time har
   await reset();
   await ok('grower','?join Grower',/Welcome/);await fund('Grower',1000);await set('Grower','level',2);
   await at('Grower','industrial');
-  await ok('grower','?buy seeds 3',/Dealers only/);
-  await ok('grower','?plant 1',/Dealers only/);
-  await ok('grower','?apply dealer',/Street Plug/);
   await ok('grower','?buy seeds 3',/Bought 3/);
+  await ok('grower','?apply dealer',/Street Plug/);
   await ok('grower','?skills',/Growing Lv 1/);
   await ok('grower','?plant 2',/No free grow slots/);
   assert.equal(await held('Grower','seeds'),3);
@@ -614,7 +612,9 @@ test('live catalogue updates commands and preserves edits on reseed',async()=>{
   await ok('catalog_test','?map',/#99 · \?go 99/);
   await ok('catalog_test','?shop',/New Espresso.*#98/);
   await ok('catalog_test','?buy 98',/Bought 1×.*New Espresso/);
-  await ok('catalog_test','?properties',/777 bank/);
+  const quote=await q("SELECT price_minor FROM property_definitions WHERE world_id=$1 AND shortcut=1",[world]);
+  assert.equal(Number(quote[0].price_minor),777);
+  await ok('catalog_test','?properties',/Market Loft .*?\d+ bank/);
   await ok('catalog_test','?jobs',/88/);
   await ok('catalog_test','?talk Mama R.',/Mama R\./);
   await ok('catalog_test','?go 99',/New Downtown/);

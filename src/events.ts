@@ -41,6 +41,16 @@ export async function deliverEvents(pool: pg.Pool, worldId: string, provider: st
   });
 }
 
+// Sidebar headlines have an independent cursor. Never replay old private deliveries here.
+export async function cityNews(pool:pg.Pool,worldId:string,cityId:string,after:number){
+  const {rows}=await pool.query(`SELECT id,event_type AS type,payload->>'text' AS text,created_at AS at
+    FROM game_events WHERE world_id=$1 AND city_id=$2 AND visibility='public'
+    AND id>$3 AND created_at>=now()-interval '48 hours' AND NULLIF(trim(payload->>'text'),'') IS NOT NULL
+    ORDER BY id DESC LIMIT 60`,[worldId,cityId,after]);
+  const cursor=rows[0]?.id??after;
+  return {cursor,events:rows.reverse().map(e=>({...e,text:publicEventText(e.type,e.text)}))};
+}
+
 // One polling player's news: what is public in their city, plus what is addressed to them. Nothing is marked;
 // the client remembers the cursor. Writers hold the world lock, so IDs become visible in order.
 export async function feed(pool: pg.Pool, worldId: string, cityId: string, provider: string, userId: string, after: number) {

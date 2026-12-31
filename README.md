@@ -4,7 +4,9 @@ A persistent multiplayer text RPG. The Node.js engine owns the game rules, datab
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.18.0 — City Expansion** (migrations through 027).
+This edition pairs with DAYZVIEW **0.18.1 — City Expansion** (migrations through 027).
+
+In 0.18.1, the News panel requests up to 60 public stories from the current city over the past 48 hours. Personal alerts stay separate.
 
 ![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
 

@@ -23,7 +23,6 @@ export async function talk(ctx:Ctx,p:Params) {
 export async function news(ctx:Ctx) {
   const rows=await all(ctx.db,`SELECT event_type,payload->>'text' AS text FROM game_events
     WHERE world_id=$1 AND city_id=$2 AND visibility='public'
-      AND event_type IN ('city.challenge.completed','city.election.campaign','npc.crime','npc.robbery','npc.crew.founded','npc.crew.recruited','npc.crew.recruiting','police.arrest.completed','hustle.mission.completed','character.levelled_up','job.hired')
-      AND created_at>now()-interval '24 hours' ORDER BY id DESC LIMIT 5`,[ctx.character.world_id,ctx.character.city_id]);
+      AND NULLIF(trim(payload->>'text'),'') IS NOT NULL AND created_at>now()-interval '48 hours' ORDER BY id DESC LIMIT 5`,[ctx.character.world_id,ctx.character.city_id]);
   return {headlines:rows.map(r=>publicEventText(r.event_type,r.text))};
 }

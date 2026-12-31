@@ -87,7 +87,7 @@ export async function buy(ctx: Ctx, p: Params) {
   const item = await findItem(ctx, c.world_id, o.name),m=item.metadata;
   const destination=m.valuable?await requireValuableSpace(ctx,c.id,item.id):null;
   if(m.valuable&&quantity!==1)throw new GameError('ALREADY_OWNED');
-  await requireCombatSpace(ctx,c.id,item);
+
   if ((m.substance || m.growSeed) && !ctx.config.substancesEnabled) throw new GameError('SUBSTANCES_OFF');
   if ((m.illegal || m.licence) && (await isOfficer(ctx, c.id))) throw new GameError('OFFICERS_CANNOT');
   if(m.growSeed&&await isOfficer(ctx,c.id))throw new GameError('FORBIDDEN');
@@ -96,6 +96,7 @@ export async function buy(ctx: Ctx, p: Params) {
   if (m.slot && quantity + ((await assetStock(ctx,c.id,o.item_id))?.quantity ?? 0) > 1)
     throw new GameError('ALREADY_OWNED');
   if (m.substance && (await carriedSubstances(ctx, c.id)) + quantity > ctx.config.carryLimit) throw new GameError('INVENTORY_FULL');
+  await requireCombatSpace(ctx,c.id,item);
   if (o.stock < quantity) throw new GameError('OUT_OF_STOCK', { stock: o.stock });
   const cost = o.price * quantity;
   await transfer(ctx, c.world_id, 'shop.buy', wallet(c.id), { kind: 'business', key: o.business_id }, cost);
@@ -124,6 +125,7 @@ export async function sell(ctx: Ctx, p: Params) {
 
 export async function use(ctx: Ctx, p: Params) {
   const c = ctx.character, i = await findItem(ctx, c.world_id, p.item);
+  if(await one(ctx.db,`SELECT 1 FROM player_trade_offers t JOIN inventory_stacks s ON s.character_id=t.seller_id AND s.item_id=t.item_id WHERE t.seller_id=$1 AND t.item_id=$2 AND t.status='open' AND s.quantity<=t.quantity`,[c.id,i.id]))throw new GameError('ITEM_ON_SALE');
   if(i.metadata.energyDrink){
     await settleEffects(ctx,c.world_id);
     if((await effect(ctx,c.id))?.blocked)throw new GameError('EFFECT_ACTIVE');
