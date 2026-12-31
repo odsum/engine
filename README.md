@@ -4,9 +4,15 @@ A persistent multiplayer text RPG. The Node.js engine owns the game rules, datab
 economy and private/public replies. [DAYZVIEW](https://github.com/odsum/dayzview)
 connects it to StumbleChat; each room is a city in the shared StumbleChat world.
 
-This edition pairs with DAYZVIEW **0.18.1 — City Expansion** (migrations through 027).
+This edition pairs with DAYZVIEW **0.19.1 — Resident Goals** (migrations through 028).
 
-In 0.18.1, the News panel requests up to 60 public stories from the current city over the past 48 hours. Personal alerts stay separate.
+Back up PostgreSQL before restarting. The normal server startup applies migration 028, which adds a friend-warning setting and a recent-release index. Existing overrides are preserved.
+
+Read [Resident goals](docs/wiki/Characters.md#goals-and-setbacks) for career paths, local allies, territorial losses and post-jail recovery.
+
+NPCs use relationships to choose allies and avoid robbing friends. Proximity, district security and equipped gear affect encounters. A mobile patrol follows eligible cases after the first minute. The usual arrest chance and suspicion rules still apply.
+
+The News panel requests up to 60 public stories from the current city over the past 48 hours. Personal alerts stay separate.
 
 ![HU$TLE City — NSS Presents: Mo’ Money Mo’ Problems](assets/ui/title-screen.png)
 

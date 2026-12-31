@@ -112,3 +112,15 @@ test('business protection retaliation is bounded per feud',async()=>{
   assert.equal(feudLimit(2),3);
   assert.equal(feudLimit(20),3);
 });
+
+test('street decisions respect friendship, proximity, security and gear',async()=>{
+  const {targetWeight,encounterChance}=await import('../src/npc.ts');
+  assert.equal(targetWeight(25,true,0),0);
+  assert.ok(targetWeight(-20,true,50)>targetWeight(0,true,50));
+  assert.ok(targetWeight(0,true,50)>targetWeight(0,false,50));
+  assert.ok(targetWeight(0,true,20)>targetWeight(0,true,80));
+  assert.ok(encounterChance(50,6,0)>encounterChance(50,0,0));
+  assert.ok(encounterChance(50,6,4)<encounterChance(50,6,0));
+  assert.equal(encounterChance(0,99,0),.85);
+  assert.equal(encounterChance(100,0,99),.05);
+});

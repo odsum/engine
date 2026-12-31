@@ -18,7 +18,7 @@ export const DEFAULTS = {
   homeAlarmWinPenaltyPercent:12,homePatrolWinPenaltyPercent:18,homeAlarmCatchBonusPercent:15,homePatrolCatchBonusPercent:27,
   trainingCooldownSeconds: 180, trainingCost: 25, trainingSkillXp: 15,
   hospitalSeconds: 100, hospitalKnockoutHealth: 20, trialHearingSeconds: 90, trialEvidenceThreshold: 65,
-  npcTalkCooldownSeconds: 300, npcCycleSeconds: 60, npcRecentSeconds: 300, npcNewPlayerGraceSeconds: 180,
+  npcFriendWarningChance: 0.3, npcTalkCooldownSeconds: 300, npcCycleSeconds: 60, npcRecentSeconds: 300, npcNewPlayerGraceSeconds: 180,
   npcVictimCooldownSeconds: 600, bagExposureSeconds: 1800, npcPlayerTargetChance: 0.35, npcLossCap: 20, npcLossPercent: 10,
   npcEconomyEnabled:true,npcKingpinCapital:4500,npcBossCapital:1800,npcPoliceCapital:350,npcWalletReserve:100,npcMaxProperties:3,npcSavingsCap:5000,
   substancesEnabled: true, effectSeconds: 900, comedownSeconds: 300, carryLimit: 10, stashLimit: 50,

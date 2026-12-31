@@ -29,7 +29,9 @@ test('installer blueprint is complete and matches rule fallbacks',()=>{
   const exposure=Number(reservesMigration.match(/jsonb_build_object\('bagExposureSeconds',(\d+)\)/)?.[1]);
   const cityExpansion=readFileSync(new URL('../db/027_city_expansion.sql',import.meta.url),'utf8');
   const expansionDefaults=Object.fromEntries([...cityExpansion.match(/UPDATE worlds SET config=jsonb_build_object\(([\s\S]*?)\)\|\|config/)![1].matchAll(/'([a-zA-Z0-9]+)',(\d+)/g)].map(m=>[m[1],Number(m[2])]));
-  assert.deepEqual({...data.DEFAULTS,...expansionDefaults,propertyVaultSlots:slots,bagExposureSeconds:exposure,npcTalkCooldownSeconds:300,...added,...npcAdded,policeCaseSeconds:300,policeBankCaseSeconds:900,policeRepeatCaseSeconds:900,policeRepeatWindowSeconds:1800,policeStationDistrict:"downtown"},DEFAULTS);
+  const goals=readFileSync(new URL('../db/028_resident_goals.sql',import.meta.url),'utf8');
+  const npcFriendWarningChance=Number(goals.match(/jsonb_build_object\('npcFriendWarningChance',([0-9.]+)\)/)?.[1]);
+  assert.deepEqual({...data.DEFAULTS,npcFriendWarningChance,...expansionDefaults,propertyVaultSlots:slots,bagExposureSeconds:exposure,npcTalkCooldownSeconds:300,...added,...npcAdded,policeCaseSeconds:300,policeBankCaseSeconds:900,policeRepeatCaseSeconds:900,policeRepeatWindowSeconds:1800,policeStationDistrict:"downtown"},DEFAULTS);
   assert.equal(new Set(data.ITEMS.map(i=>i.shortcut)).size,data.ITEMS.length);
   assert.equal(new Set(data.DISTRICTS.map(d=>d.shortcut)).size,data.DISTRICTS.length);
   for(const j of data.JOBS)assert.ok(data.SKILLS.some(s=>s.key===j.skill));

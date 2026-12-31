@@ -1,3 +1,4 @@
+import {ambition,crewSql,recoveringSql} from "../ambitions.ts";
 import { relationship } from '../relationships.ts';
 import { jailStatus } from '../sentencing.ts';
 import { hospitalStatus } from '../hospital.ts';
@@ -45,12 +46,12 @@ export async function look(ctx: Ctx) {
   const district = await one(ctx.db, 'SELECT name, slug FROM districts WHERE id=$1', [c.district_id]);
   const places = await all(ctx.db, 'SELECT name FROM businesses WHERE district_id=$1 ORDER BY name', [c.district_id]);
   const people = await all(ctx.db,
-    `SELECT COALESCE(c.session_nick,c.name) AS name,c.level,a.is_npc,(c.id=$2) AS self,(SELECT provider_user_id FROM platform_identities pi WHERE pi.account_id=c.account_id AND pi.provider='stumblechat' LIMIT 1) AS username,j.title,c.npc_role,c.npc_art_key,CASE WHEN a.is_npc THEN EXISTS(SELECT 1 FROM property_deeds d WHERE d.character_id=c.id AND d.city_id=c.city_id AND d.is_home) END AS npc_home,COALESCE(r.affinity,0) AS affinity FROM characters c JOIN player_accounts a ON a.id=c.account_id
+    `SELECT COALESCE(c.session_nick,c.name) AS name,c.level,a.is_npc,(c.id=$2) AS self,(SELECT provider_user_id FROM platform_identities pi WHERE pi.account_id=c.account_id AND pi.provider='stumblechat' LIMIT 1) AS username,c.id AS resident_id,j.job_key,CASE WHEN a.is_npc THEN ${crewSql} END AS crew,CASE WHEN a.is_npc THEN ${recoveringSql} END AS recovering,j.title,c.npc_role,c.npc_art_key,CASE WHEN a.is_npc THEN EXISTS(SELECT 1 FROM property_deeds d WHERE d.character_id=c.id AND d.city_id=c.city_id AND d.is_home) END AS npc_home,COALESCE(r.affinity,0) AS affinity FROM characters c JOIN player_accounts a ON a.id=c.account_id
      LEFT JOIN employment_records e ON e.character_id=c.id AND e.status='active'
      LEFT JOIN job_definitions j ON j.id=e.job_id
      LEFT JOIN npc_relationships r ON r.npc_character_id=c.id AND r.other_character_id=$2
      WHERE c.district_id=$1 AND (c.id=$2 OR c.status='active') AND a.status='active' ORDER BY (c.id=$2) DESC,a.is_npc,c.level DESC,c.name LIMIT 100`, [c.district_id, c.id]);
-  return { district: district.name, districtSlug: district.slug, places: places.map((p) => p.name), people:people.map(({affinity,...p})=>({...p,relationship:p.is_npc?relationship(affinity):undefined})) };
+  return { district: district.name, districtSlug: district.slug, places: places.map((p) => p.name), people:people.map(({affinity,resident_id,job_key,crew,recovering,...p})=>({...p,ambition:p.is_npc?ambition({...p,id:resident_id,job_key,crew,recovering}):undefined,relationship:p.is_npc?relationship(affinity):undefined})) };
 }
 
 export async function travel(ctx: Ctx, p: Params) {

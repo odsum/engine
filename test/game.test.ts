@@ -435,11 +435,19 @@ test('NPC robberies target only active players, respect wallet cap and victim co
   await q("DELETE FROM cooldowns WHERE character_id=$1 AND action_key='npc.victim'",[victim]);
   await q('UPDATE cities SET npc_next_at=NULL');await tick(pool,world,{rng:win,activeAccountIds:[]});
   assert.equal(await money('Victim'),after);
+  // Force the player-target roll after the respite. Every potential attacker is now a friend.
+  await q(`INSERT INTO npc_relationships(npc_character_id,other_character_id,affinity,last_interaction)
+    SELECT id,$1,25,'talk' FROM characters WHERE npc_role='criminal'
+    ON CONFLICT(npc_character_id,other_character_id) DO UPDATE SET affinity=25`,[victim]);
+  await q('UPDATE cities SET npc_next_at=NULL');
+  await tick(pool,world,{rng:win,activeAccountIds:[account]});
+  assert.equal(await money('Victim'),after);
+  assert.equal((await q("SELECT 1 FROM cooldowns WHERE character_id=$1 AND action_key='npc.victim'",[victim])).length,0);
   await q("UPDATE police_cases SET status='closed' WHERE id<>$1",[caseRow.id]);
   await q("UPDATE police_cases SET opened_at=now()-interval '2 minutes' WHERE id=$1",[caseRow.id]);
   await q('UPDATE police_case_suspects SET suspicion_score=10 WHERE case_id=$1',[caseRow.id]);
   await q('DELETE FROM wanted_status WHERE character_id=$1',[caseRow.character_id]);
-  await q("UPDATE characters SET district_id=(SELECT id FROM districts WHERE city_id=characters.city_id AND slug='downtown') WHERE id=$1",[caseRow.character_id]);
+  await q("UPDATE characters SET district_id=(SELECT id FROM districts WHERE city_id=characters.city_id AND slug='docks') WHERE id=$1",[caseRow.character_id]);
   await q(`UPDATE worlds SET config='{"rateLimitMax":100000,"npcCrimeChance":0,"npcArrestChance":1}' WHERE id=$1`,[world]);
   await q('UPDATE cities SET npc_next_at=NULL');
   await tick(pool,world,{rng:win,activeAccountIds:[]});
@@ -740,4 +748,59 @@ test('personal incident dashboard persists actual private victim events, includi
   assert.ok(victim.home?.alerts.some((a:any)=>a.type==='crime.mugged'&&a.text.includes('AlertAttacker')));
   assert.ok(victim.home?.alerts.some((a:any)=>a.type==='crime.attacked'));
   assert.ok(!attacker.home?.alerts.some((a:any)=>a.text.includes('public decoy')||a.type==='crime.mugged'&&a.text.includes('AlertAttacker')));
+});
+
+test('ambitions drive career transitions, guarded turf and jail recovery',async()=>{
+  const {progressCareer,ambition,loseUnguardedTurf,recoveringSql}=await import('../src/ambitions.ts');
+  const {DEFAULTS}=await import('../src/config.ts');
+  const id=await seed(pool,'ambitions-test');
+  const db=await pool.connect();
+  try{
+    await db.query('BEGIN');
+    const w={db,config:DEFAULTS,rng:win,requestId:uuid()};
+    const first=async(sql:string,params:unknown[])=>(await db.query(sql,params)).rows[0];
+    await db.query("UPDATE worlds SET config=config||'{\"npcFriendWarningChance\":0.72}'::jsonb WHERE id=$1",[id]);
+    const migration=readFileSync(new URL('../db/028_resident_goals.sql',import.meta.url),'utf8');
+    await db.query(migration.replace('BEGIN;','').replace('COMMIT;',''));
+    assert.equal((await first('SELECT config FROM worlds WHERE id=$1',[id])).config.npcFriendWarningChance,.72);
+    const elias=await first("SELECT * FROM characters WHERE world_id=$1 AND npc_art_key='elias-park'",[id]);
+    assert.equal(ambition(elias),'Enter politics');
+    assert.equal(await progressCareer(w,elias),undefined);
+    await db.query("UPDATE employment_records SET started_at=now()-interval '11 minutes' WHERE character_id=$1",[elias.id]);
+    const promoted=await progressCareer(w,elias);
+    assert.equal(promoted.job_key,'politician');
+    assert.equal(ambition({...elias,job_key:promoted.job_key}),'Run for mayor');
+    assert.equal(await progressCareer(w,elias),undefined);
+    const boss=await first("SELECT c.*,o.id AS org FROM characters c JOIN organizations o ON o.founder_character_id=c.id WHERE c.world_id=$1 LIMIT 1",[id]);
+    await db.query('INSERT INTO district_territories VALUES($1,$2)',[boss.district_id,boss.org]);
+    await db.query("UPDATE characters SET status='jailed' WHERE id=$1",[boss.id]);
+    await db.query('UPDATE characters SET district_id=$1 WHERE id=$2',[boss.district_id,elias.id]);
+    await db.query("INSERT INTO organization_members(organization_id,character_id,role_id) SELECT $1,$2,id FROM organization_roles WHERE organization_id=$1 AND role_key='member'",[boss.org,elias.id]);
+    const held=()=>first('SELECT 1 FROM district_territories WHERE district_id=$1',[boss.district_id]);
+    await loseUnguardedTurf(w,boss);
+    assert.ok(await held());
+    await db.query("UPDATE characters SET status='jailed' WHERE id IN (SELECT character_id FROM organization_members WHERE organization_id=$1)",[boss.org]);
+    await loseUnguardedTurf(w,boss);
+    assert.equal(await held(),undefined);
+    await db.query("INSERT INTO jail_records(character_id,sentence_seconds,release_at,status,released_at) VALUES($1,10,now(),'released',now())",[boss.id]);
+    const recovering=async()=> (await first(`SELECT ${recoveringSql} AS flag FROM characters c WHERE id=$1`,[boss.id])).flag;
+    assert.equal(await recovering(),true);
+    await db.query("UPDATE jail_records SET started_at=now()-interval '8 minutes',release_at=now()-interval '6 minutes',released_at=now()-interval '6 minutes' WHERE character_id=$1",[boss.id]);
+    assert.equal(await recovering(),false);
+  } finally {await db.query('ROLLBACK');db.release();}
+});
+
+test('a trusted local can foil a mugging privately, with normal victim respite',async()=>{
+  const id=await seed(pool,'witness-test');
+  const command=async(text:string)=>handleMessage(pool,id,{provider:'test',userId:'protected',messageId:uuid(),text},{rng:win});
+  await command('?join Protected');
+  const [v]=await q("UPDATE characters SET created_at=now()-interval '1 hour',last_played_at=now() WHERE world_id=$1 AND name='Protected' RETURNING *",[id]);
+  await q(`UPDATE worlds SET config='{"npcCrimeChance":1,"npcPlayerTargetChance":1,"npcFriendWarningChance":1,"npcArrestChance":0}' WHERE id=$1`,[id]);
+  await q(`INSERT INTO npc_relationships(npc_character_id,other_character_id,affinity,last_interaction)
+    SELECT id,$1,25,'talk' FROM characters WHERE district_id=$2 AND npc_role='worker'`,[v.id,v.district_id]);
+  await tick(pool,id,{rng:win,activeAccountIds:[v.account_id]});
+  const [event]=await q("SELECT * FROM game_events WHERE actor_character_id=$1 AND event_type='crime.mugged'",[v.id]);
+  assert.equal(event.visibility,'character_private');
+  assert.match(event.payload.text,/warned you/);
+  assert.ok((await q("SELECT 1 FROM cooldowns WHERE character_id=$1 AND action_key='npc.victim'",[v.id])).length);
 });

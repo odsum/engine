@@ -1,3 +1,4 @@
+import {recoveringSql} from './ambitions.ts';
 import {one,all,emit,between,balance,transfer,wallet,type Ctx,type World} from './core.ts';
 import {remember} from './relationships.ts';
 import {recordCrime} from './handlers/crime.ts';
@@ -20,7 +21,7 @@ export async function crewRetaliation(w:World,city:string,eligible:string[]){
  if(!eligible.length)return false;
  const f=await one(w.db,`SELECT f.*,t.world_id,t.name,t.level FROM crew_feuds f JOIN characters t ON t.id=f.target_id AND t.district_id=f.district_id JOIN organizations o ON o.id=f.organization_id AND o.status='active' WHERE t.city_id=$1 AND t.id=ANY($2::uuid[]) AND t.status='active' AND f.expires_at>now() AND f.next_at<=now() AND f.attempts<2 AND EXISTS(SELECT 1 FROM organization_members m JOIN characters c ON c.id=m.character_id JOIN player_accounts a ON a.id=c.account_id WHERE m.organization_id=f.organization_id AND m.status='active' AND c.district_id=f.district_id AND c.status='active' AND a.is_npc AND a.status='active') ORDER BY f.next_at LIMIT 1`,[city,eligible]);
  if(!f)return false;
- const actors=await all(w.db,`SELECT c.* FROM organization_members m JOIN characters c ON c.id=m.character_id JOIN player_accounts a ON a.id=c.account_id WHERE m.organization_id=$1 AND m.status='active' AND c.district_id=$2 AND c.status='active' AND a.is_npc AND a.status='active' ORDER BY c.id`,[f.organization_id,f.district_id]);
+ const actors=await all(w.db,`SELECT c.* FROM organization_members m JOIN characters c ON c.id=m.character_id JOIN player_accounts a ON a.id=c.account_id WHERE m.organization_id=$1 AND m.status='active' AND c.district_id=$2 AND c.status='active' AND a.is_npc AND a.status='active' AND NOT ${recoveringSql} ORDER BY c.id`,[f.organization_id,f.district_id]);
  const actor=actors[between(w.rng,0,actors.length-1)];if(!actor)return false;
  const won=w.rng()<.45,loss=won?Math.min(w.config.npcLossCap,Math.floor(await balance(w,f.world_id,wallet(f.target_id))*w.config.npcLossPercent/100)):0;
  if(loss)await transfer(w,f.world_id,'crew.feud',wallet(f.target_id),wallet(actor.id),loss);

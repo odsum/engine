@@ -268,3 +268,7 @@ stock and territory records. Vehicle prices and level/security requirements are 
 data; dealer stock and current prices are in business_inventory. Gym and territory
 settings are in the world config: gymCost, gymCooldownSeconds, gymSkillXp,
 dealerTradeBonusPercent, dealerTerritoryDeals, crewFeudSeconds, vehicleResalePercent.
+
+## Resident goals · migration 028
+
+Set `npcFriendWarningChance` in the world config between 0 and 1. The default is 0.30. One roll applies to each otherwise successful ordinary NPC mugging of a player. A rescue requires an active NPC friend in the district outside the attacker’s crew. Set 0 to disable rescues. This does not change crew feuds or player attacks.

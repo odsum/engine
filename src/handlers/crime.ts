@@ -1,3 +1,4 @@
+import {loseUnguardedTurf} from "../ambitions.ts";
 import {crewConflict} from '../territory.ts';
 import {expirePoliceCases} from '../police-cases.ts';
 import {mugValuable} from '../valuables.ts';
@@ -175,6 +176,7 @@ export async function jail(w: World, suspect: Character, caseId: string | null, 
   // Both NPC and player arrests share one world-locked path.
   const claimed=await one(w.db,`UPDATE characters SET status='jailed' WHERE id=$1 AND status='active' RETURNING id`,[suspect.id]);
   if(!claimed)throw new GameError('IN_JAIL');
+  if(suspect.npc_role)await loseUnguardedTurf(w,suspect);
   const history=await one(w.db,`SELECT count(*) AS n FROM jail_records j LEFT JOIN arrests a ON a.id=j.arrest_id
     WHERE j.character_id=$1 AND j.status='released' AND a.status IS DISTINCT FROM 'dismissed'
       AND j.started_at>=clock_timestamp()-make_interval(days=>$2::int)`,[suspect.id,Math.max(0,Math.floor(w.config.jailRepeatWindowDays))]);

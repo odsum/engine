@@ -161,6 +161,7 @@ test('browser panel end-to-end: live district, roster, local gigs, work, bank, j
     await page.waitForFunction(()=>document.querySelector('#player-summary')?.textContent?.includes('Bank')&&document.querySelector('#where')?.textContent!=='Unknown turf');
     await page.locator('[data-tab="People"]').click();
     await page.waitForFunction(()=>document.querySelector('main')?.textContent?.includes('People in')&&document.querySelector('main [data-cmd^="talk "]'));
+    assert.match(await page.locator('.npc-ambition').first().innerText({timeout:3000}),/Goal · .+/);
     await page.locator('[data-tab="Jobs"]').click();
     await page.waitForFunction(()=>document.querySelector('.mission-grid [data-cmd^="gig "]'));
     const first=await page.locator('.mission-grid [data-cmd^="gig "]').first().getAttribute('data-cmd');

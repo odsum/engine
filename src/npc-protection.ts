@@ -1,3 +1,4 @@
+import {recoveringSql} from './ambitions.ts';
 import {all,one,emit,balance,transfer,wallet,between,type World,type Ctx} from './core.ts';
 import {remember} from './relationships.ts';
 import {gear} from './gear.ts';
@@ -46,9 +47,9 @@ export async function retaliate(w:World,cityId:string,eligibleIds:string[]){
       JOIN organization_members m ON m.character_id=c.id AND m.status='active'
       JOIN organizations o ON o.id=m.organization_id AND o.status='active'
     WHERE o.founder_character_id=$1 AND c.id<>$1 AND c.city_id=$2 AND c.district_id=$3 AND c.status='active'
-      AND a.is_npc AND a.status='active' AND c.npc_role='criminal' ORDER BY c.id`,[f.boss_id,cityId,f.district_id]);
+      AND a.is_npc AND a.status='active' AND NOT ${recoveringSql} AND c.npc_role='criminal' ORDER BY c.id`,[f.boss_id,cityId,f.district_id]);
   let actor;
-  if(f.raids>=2&&f.attempts>=2)actor=await one(w.db,"SELECT * FROM characters WHERE id=$1 AND district_id=$2 AND status='active'",[f.boss_id,f.district_id]);
+  if(f.raids>=2&&f.attempts>=2)actor=await one(w.db,`SELECT * FROM characters c WHERE id=$1 AND district_id=$2 AND status='active' AND NOT ${recoveringSql}`,[f.boss_id,f.district_id]);
   else actor=actors[between(w.rng,0,Math.max(0,actors.length-1))];
   // No teleport through the city. A future encounter can occur when the crew
   // and the player meet again. No crew means no first-round retaliation.

@@ -27,8 +27,16 @@ These residents populate every starter city. Levels and initial districts below 
 | ♛ Dante "The Crown" Moretti | kingpin | Little Italy | 22 | The Crown Syndicate |
 | 👑 Rafael "El Rey" Varela | kingpin | The Docks | 25 | Reyes International |
 
+## Goals and setbacks
+
+Open People or use the talk command with a nearby resident to see their current goal. Sal wants to move from the till into management and invest in property. Dee wants to become a mechanic. Elias can trade reporting for city politics and run for mayor. Goals follow the resident across restarts.
+
+A worker can switch after ten minutes in a job if the target career is open, pays at least as much and the worker meets its level requirement. The change is a chance on a resident turn. Career practice raises skill and can add up to 20 credits per earning turn, within the 85-credit income cap.
+
+When police arrest an NPC founder, their crew loses the arrest district if no other active member is stationed there. Other districts stay intact. NPC leaders need a local teammate to claim territory. For five minutes after a non-dismissed jail release, residents rebuild savings and pause shopping, ordinary muggings, crew retaliation and recruitment.
+
 ## Relationship system
 
-Talk to a local resident, complete their gigs, or join a crew to build rapport. Hostile encounters change persistent affinity even if the action fails. Friends are less likely to be targeted. Crime bosses may protect local businesses and retaliate through their crew. A repeated raid can escalate to a direct boss confrontation. NPCs need to be in the same district for this retaliation, and attempts are capped.
+Talk to a local resident, complete their gigs, or join a crew to build rapport. Hostile encounters change persistent affinity even if the action fails. At 25 affinity, a friend will skip you when looking for someone to mug. A local friend outside the attacking crew also has a 30% chance to warn you before an otherwise successful NPC mugging. You keep your credits and items, receive a private alert and still get the normal respite. More friends do not stack the odds. Crew reprisals are separate. NPCs favour familiar contacts and avoid enemies when socializing or recruiting. Criminals prefer nearby targets in low-security districts. Deposit spare cash and equip defence before travelling. Crime bosses may protect local businesses and retaliate through their crew. A repeated raid can escalate to a direct boss confrontation. NPCs need to be in the same district for this retaliation, and attempts are capped.
 
 See [Law and consequences](Law-and-Consequences.md).

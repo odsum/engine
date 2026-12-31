@@ -1,3 +1,5 @@
+import {careerSkill,careerBonus,getSkill} from './skills.ts';
+import {recoveringSql,careerGoal} from "./ambitions.ts";
 import {freeVault,carrierCapacity} from './valuables.ts';
 // Autonomous economic decisions use the same catalogue, stock, ledger, property,
 // vault and equipment handlers as players. One resident per city cycle.
@@ -30,9 +32,10 @@ export async function advanceNpcEconomy(w:World,cityId:string,npcs:Character[]){
     const capital=npcCapital(n.npc_role,w.config);
     if(capital)await transfer(w,n.world_id,'npc.initial.capital',system('npc_capital'),bank(n.id),Math.max(0,capital-Number(await balance(w,n.world_id,bank(n.id)))));
   }
-  const n=await one(w.db,`SELECT c.*,COALESCE((SELECT j.base_pay_minor FROM employment_records e JOIN job_definitions j ON j.id=e.job_id
-    WHERE e.character_id=c.id AND e.status='active' ORDER BY e.id LIMIT 1),0) AS pay
+  const n=await one(w.db,`SELECT c.*,${recoveringSql} AS recovering,COALESCE(j.base_pay_minor,0) AS pay,j.job_key
     FROM npc_economy_state s JOIN characters c ON c.id=s.character_id JOIN player_accounts a ON a.id=c.account_id
+    LEFT JOIN employment_records e ON e.character_id=c.id AND e.status='active'
+    LEFT JOIN job_definitions j ON j.id=e.job_id
     WHERE c.city_id=$1 AND c.status='active' AND a.is_npc AND a.status='active'
     ORDER BY s.last_action_at NULLS FIRST,c.level DESC,c.id LIMIT 1`,[cityId]);
   if(!n)return;
@@ -40,7 +43,8 @@ export async function advanceNpcEconomy(w:World,cityId:string,npcs:Character[]){
   const cash=()=>npcPocket(w,n).then(Number),savings=()=>balance(w,n.world_id,bank(n.id)).then(Number);
   const reserve=Math.max(0,Math.floor(w.config.npcWalletReserve));
   const crewReserve=['kingpin','criminal'].includes(n.npc_role)?Math.max(reserve,w.config.crewCreateCost+100):reserve;
-  const income=Math.min(85,Math.max(12,Math.floor(Number(n.pay)/3)+n.level*2));
+  const bonus=n.job_key?careerBonus((await getSkill(ctx,careerSkill(n.job_key))).level):0;
+  const income=Math.min(85,Math.max(12,Math.floor(Number(n.pay)/3)+n.level*2+bonus));
   if(await savings()<w.config.npcSavingsCap)await transfer(w,n.world_id,'npc.career.income',system('npc_work'),bank(n.id),income);
   if(n.experience<100000)await grantXp(w,n.id,6,1);
   await estate.collect(ctx);
@@ -51,6 +55,7 @@ export async function advanceNpcEconomy(w:World,cityId:string,npcs:Character[]){
     await w.db.query('UPDATE npc_economy_state SET last_action_at=now(),last_action=$2 WHERE character_id=$1',[n.id,value]);
     if(news)await emit(w,n,'npc.economy',news,'public');
   };
+  if(n.recovering)return finish("Rebuilding savings after jail");
   const move=async(district:string)=>{
     if(district===n.district_id)return;
     await w.db.query('UPDATE characters SET district_id=$2,updated_at=now() WHERE id=$1',[n.id,district]);n.district_id=district;
@@ -78,6 +83,12 @@ export async function advanceNpcEconomy(w:World,cityId:string,npcs:Character[]){
   // Establish a base before accumulating luxury; protect the new estate next.
   if(!home&&property&&maxProperties>0){await estate.buy(ctx,{property_id:property.id});return finish('Bought '+property.name,'🏠 '+n.name+' purchased '+property.name+'.');}
   if(home&&!home.security?.alarm&&funds>=w.config.homeAlarmCost+reserve){await estate.installAlarm(ctx);return finish('Installed home security');}
+  // Property-minded residents save their next deposit before buying luxuries.
+  const investor=n.npc_role==='worker'&&careerGoal(n)==='entrepreneur'&&!!home&&owned.length<maxProperties&&portfolio.properties.some(p=>p.active&&!p.owned&&p.level<=n.level&&p.price+reserve*3<=w.config.npcSavingsCap);
+  if(investor&&property&&funds>=property.price+reserve*3){
+    await estate.buy(ctx,{property_id:property.id});
+    return finish('Invested in '+property.name,'🏙️ '+n.name+' invested in '+property.name+'.');
+  }
   const offers=await all(w.db,`SELECT DISTINCT ON (i.id) i.id,i.item_key AS key,i.name,i.metadata,b.district_id,bi.unit_price_minor AS price
     FROM businesses b JOIN business_inventory bi ON bi.business_id=b.id JOIN items i ON i.id=bi.item_id
     WHERE b.city_id=$1 AND b.status='open' AND i.world_id=$2 AND bi.quantity>0 AND bi.unit_price_minor>0
@@ -95,7 +106,7 @@ export async function advanceNpcEconomy(w:World,cityId:string,npcs:Character[]){
   // Retain enough bank balance for the next investment; wealthy residents can
   // collect several categories of valuables but not monopolize the shop.
   const luxuryCount=held.filter(h=>h.metadata.valuable).length+owned.reduce((n,p)=>n+(p.valuables??0),0);
-  if(offer&&(!offer.metadata.valuable||luxuryCount<4)){
+  if(offer&&(!offer.metadata.valuable||(!investor&&luxuryCount<4))){
     const cost=Number(offer.price);
     await transfer(w,n.world_id,'npc.shopping.withdraw',bank(n.id),wallet(n.id),Math.max(0,cost-spendableWallet));
     await move(offer.district_id);await city.buy(ctx,{item:offer.key});await gear.equip(ctx,{item:offer.key});

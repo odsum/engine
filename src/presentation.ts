@@ -25,7 +25,7 @@ export function presentation(r: Result,catalog:Catalog=EMPTY_CATALOG): Visual | 
   if (r.action === 'city.look' || r.action === 'city.travel' || r.action==='estate.travel' || (r.action==='police.patrol'&&d.arrested)) {
     if (typeof d.districtSlug === 'string' && typeof d.district === 'string') v.district = { slug: d.districtSlug, name: d.district };
     v.primary = find('district', d.districtSlug ?? d.district);
-    if(r.action==='city.look')v.people=(d.people??[]).map((p:any)=>({name:p.name,...(p.username?{username:p.username}:{}),npc:p.is_npc===true,...(p.self?{self:true}:{}),...(p.npc_home===true?{hasHome:true}:{}),job:p.title??undefined,...(typeof p.level==='number'?{level:p.level}:{}),...(p.npc_role?{role:p.npc_role}:{}),...(p.npc_art_key?{artKey:p.npc_art_key}:{}),...(p.relationship?{relationship:p.relationship}:{})}));
+    if(r.action==='city.look')v.people=(d.people??[]).map((p:any)=>({name:p.name,...(p.username?{username:p.username}:{}),npc:p.is_npc===true,...(p.self?{self:true}:{}),...(p.npc_home===true?{hasHome:true}:{}),job:p.title??undefined,...(typeof p.level==='number'?{level:p.level}:{}),...(p.npc_role?{role:p.npc_role}:{}),...(p.npc_art_key?{artKey:p.npc_art_key}:{}),...(p.ambition?{ambition:p.ambition}:{}),...(p.relationship?{relationship:p.relationship}:{})}));
   } else if (r.action === 'city.map') {
     const here = (d.districts ?? []).find((x: any) => x.here);
     if (here) { v.district = { slug: here.slug, name: here.name }; v.primary = find('district', here.slug); }
